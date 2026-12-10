@@ -1,30 +1,66 @@
-const { Disposable } = require("lumine");
+const { CompositeDisposable, Disposable } = require("lumine");
 const { recordRequest, generationKernel, settle } = require("./request-fixture");
+
 describe("explorer provider ownership", () => {
   let main;
   let store;
+  let leases;
+
   beforeEach(() => {
     main = require("../lib/main");
     store = require("../lib/explorer-store").explorerStore;
     main.initialize();
     main.activate();
+    const hub = lumine.packages.serviceHub;
+    leases = new CompositeDisposable(
+      hub.consume("jupyter.kernel", "^1.0.0", main.consumeJupyterKernel),
+      hub.consume("jupyter.context", "^1.0.0", main.consumeJupyterContext),
+    );
   });
-  afterEach(() => main.deactivate());
-  function provider() {
-    return { getActiveKernel: () => null, onDidRemoveKernel: () => new Disposable() };
+
+  afterEach(() => {
+    leases.dispose();
+    main.deactivate();
+  });
+
+  function publish(name, service) {
+    const lease = lumine.packages.serviceHub.provide(name, "1.0.0", service);
+    leases.add(lease);
+    return lease;
   }
-  it("cancels the previous provider's pinned query and ignores its old disposer", async () => {
-    const first = main.consumeJupyterKernel(provider());
-    await settle();
-    const kernel = generationKernel({
+
+  function fakeKernel() {
+    return generationKernel({
       language: "python",
       requests: [],
       request(specification) {
         return recordRequest(this, specification);
       },
     });
+  }
+
+  function provider(kernel = null) {
+    return {
+      getActiveKernel: () => kernel,
+      getKernelForItem: () => kernel,
+      getKernelForEditor: () => kernel,
+      peekKernelState: () => ({ language: "python", connectionState: "ready" }),
+      onDidRemoveKernel: jasmine
+        .createSpy("subscribe to removal")
+        .and.callFake(() => new Disposable()),
+    };
+  }
+
+  function context(expression) {
+    return { getFocusedEditor: () => null, getExpressionAtCursor: () => expression };
+  }
+
+  it("cancels the previous provider's pinned query and ignores its old disposer", async () => {
+    const kernel = fakeKernel();
+    const first = publish("jupyter.kernel", provider(kernel));
+    await settle();
     store.load(kernel, "value");
-    const replacement = main.consumeJupyterKernel(provider());
+    const replacement = publish("jupyter.kernel", provider());
     await settle();
     expect(kernel.requests[0].disposed).toBe(true);
     expect(store.kernel).toBeNull();
@@ -34,6 +70,126 @@ describe("explorer provider ownership", () => {
     replacement.dispose();
     expect(pane.destroyed).toBe(true);
   });
+
+  it("restores the previous kernel and context without closing the pane", async () => {
+    const earlier = fakeKernel();
+    const current = fakeKernel();
+    const earlierProvider = provider(earlier);
+    publish("jupyter.kernel", earlierProvider);
+    publish("jupyter.context", context("previous"));
+    await settle();
+    const kernelLease = publish("jupyter.kernel", provider(current));
+    const contextLease = publish("jupyter.context", context("current"));
+    await settle();
+    const open = () =>
+      lumine.commands.dispatch(lumine.views.getView(lumine.workspace), "jupyter-explorer:open");
+    await open();
+    expect(store.kernel).toBe(current);
+    expect(store.expression).toBe("current");
+    const pane = main.deserializeExplorerPane();
+
+    kernelLease.dispose();
+    contextLease.dispose();
+
+    expect(current.requests[0].disposed).toBe(true);
+    expect(store.kernel).toBeNull();
+    expect(pane.destroyed).toBe(false);
+    await open();
+    expect(main.deserializeExplorerPane()).toBe(pane);
+    expect(earlierProvider.onDidRemoveKernel).toHaveBeenCalledTimes(2);
+    expect(store.kernel).toBe(earlier);
+    expect(store.expression).toBe("previous");
+  });
+
+  it("keeps a shared provider bound until its last edge is withdrawn", async () => {
+    const kernel = fakeKernel();
+    const service = provider(kernel);
+    const first = publish("jupyter.kernel", service);
+    await settle();
+    store.load(kernel, "value");
+    const duplicate = publish("jupyter.kernel", service);
+    await settle();
+
+    duplicate.dispose();
+
+    expect(service.onDidRemoveKernel).toHaveBeenCalledTimes(1);
+    expect(store.kernel).toBe(kernel);
+    expect(kernel.requests[0].disposed).not.toBe(true);
+    first.dispose();
+    expect(kernel.requests[0].disposed).toBe(true);
+  });
+
+  it("does not submit a request if its transport changes during the loading update", async () => {
+    const earlier = fakeKernel();
+    const replacement = fakeKernel();
+    publish("jupyter.kernel", provider(earlier));
+    await settle();
+    const listener = store.onDidUpdate(() => {
+      if (!store.loading) return;
+      listener.dispose();
+      publish("jupyter.kernel", provider(replacement));
+    });
+    leases.add(listener);
+
+    store.load(earlier, "value");
+
+    expect(earlier.requests).toEqual([]);
+    expect(store.kernel).toBeNull();
+    expect(store.session).toBeNull();
+    expect(store.loading).toBe(false);
+  });
+
+  it("attaches only the still-live provider when startup defers subscriptions", async () => {
+    spyOn(lumine.packages, "hasLoadedInitialPackages").and.returnValue(true);
+    spyOn(lumine.packages, "hasActivatedInitialPackages").and.returnValue(false);
+    const live = provider();
+    const withdrawn = provider();
+    publish("jupyter.kernel", live);
+    publish("jupyter.kernel", withdrawn).dispose();
+    expect(live.onDidRemoveKernel).not.toHaveBeenCalled();
+
+    await settle();
+
+    expect(live.onDidRemoveKernel).toHaveBeenCalledTimes(1);
+    expect(withdrawn.onDidRemoveKernel).not.toHaveBeenCalled();
+  });
+
+  it("drops the command's file dialog result after the provider changes and returns", async () => {
+    const earlier = fakeKernel();
+    const original = provider(earlier);
+    publish("jupyter.kernel", original);
+    const target = lumine.workspace.getElement();
+    jasmine.attachToDOM(target);
+    const editor = await lumine.workspace.open();
+    const dialog = Promise.withResolvers();
+    try {
+      const { window, documentItem } = lumine.workspace.resolveCommandContext(target);
+      expect(documentItem).toBe(editor);
+      const showDialog = spyOn(window, "showOpenDialog").and.returnValue(dialog.promise);
+      await settle();
+      const opening = lumine.commands.dispatch(target, "jupyter-explorer:open-data-file");
+      expect(showDialog).toHaveBeenCalledTimes(1);
+      if (!showDialog.calls.any()) return;
+
+      const replacement = provider();
+      const lease = publish("jupyter.kernel", replacement);
+      await settle();
+      expect(replacement.onDidRemoveKernel).toHaveBeenCalledTimes(1);
+      lease.dispose();
+      await settle();
+      expect(original.onDidRemoveKernel).toHaveBeenCalledTimes(2);
+      dialog.resolve({ filePaths: ["data.parquet"] });
+
+      await opening;
+
+      expect(earlier.requests).toEqual([]);
+      expect(store.kernel).toBeNull();
+    } finally {
+      dialog.resolve({ filePaths: [] });
+      editor.destroy();
+    }
+  });
+
   it("does not reopen a retired explorer provider", async () => {
     const service = main.provideExplorer();
     main.deactivate();
