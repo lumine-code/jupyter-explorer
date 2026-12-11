@@ -1,4 +1,4 @@
-const { CompositeDisposable, Disposable } = require("lumine");
+const { CompositeDisposable, Disposable, Emitter } = require("lumine");
 const { recordRequest, generationKernel, settle } = require("./request-fixture");
 
 describe("explorer provider ownership", () => {
@@ -55,6 +55,15 @@ describe("explorer provider ownership", () => {
     return { getFocusedEditor: () => null, getExpressionAtCursor: () => expression };
   }
 
+  function publishActivation(services) {
+    const registrations = new CompositeDisposable();
+    const publications = { registrations };
+    leases.add(registrations);
+    for (const [name, service] of Object.entries(services))
+      lumine.packages.serviceHub.provideForActivation(name, { "1.0.0": service }, publications);
+    return registrations;
+  }
+
   it("cancels the previous provider's pinned query and ignores its old disposer", async () => {
     const kernel = fakeKernel();
     const first = publish("jupyter.kernel", provider(kernel));
@@ -99,6 +108,76 @@ describe("explorer provider ownership", () => {
     expect(earlierProvider.onDidRemoveKernel).toHaveBeenCalledTimes(2);
     expect(store.kernel).toBe(earlier);
     expect(store.expression).toBe("previous");
+  });
+
+  it("uses the live cursor context during the retiring kernel's store reset", async () => {
+    const earlier = fakeKernel();
+    const retiring = fakeKernel();
+    publish("jupyter.kernel", provider(earlier));
+    publish("jupyter.context", context("live_expression"));
+    const retiredExpression = jasmine.createSpy("retired expression").and.returnValue("obsolete");
+    const activation = publishActivation({
+      "jupyter.kernel": provider(retiring),
+      "jupyter.context": { ...context("obsolete"), getExpressionAtCursor: retiredExpression },
+    });
+    await settle();
+    store.load(retiring, "old_query");
+    let reopening;
+    const listener = store.onDidUpdate(() => {
+      if (store.kernel) return;
+      listener.dispose();
+      reopening = lumine.commands.dispatch(lumine.workspace.getElement(), "jupyter-explorer:open");
+    });
+    leases.add(listener);
+
+    activation.dispose();
+    await reopening;
+
+    expect(retiring.requests[0].disposed).toBe(true);
+    expect(retiredExpression).not.toHaveBeenCalled();
+    expect(store.kernel).toBe(earlier);
+    expect(store.expression).toBe("live_expression");
+  });
+
+  it("does not read or receive kernel events after its publishing activation retires", async () => {
+    const live = provider();
+    publish("jupyter.kernel", live);
+    const changed = new Emitter();
+    const retiring = provider();
+    const peek = spyOn(retiring, "peekKernelState").and.callThrough();
+    retiring.onDidChangeKernelState = (callback) => changed.on("change", callback);
+    const target = lumine.workspace.getElement();
+    const available = () => lumine.commands.canDispatch(target, "jupyter-explorer:open-data-file");
+    const invalidate = spyOn(lumine.commands, "invalidateAvailability").and.callThrough();
+    const autocomplete = {};
+    let availableDuringCleanup, invalidatedDuringCleanup;
+    leases.add(
+      changed,
+      lumine.packages.serviceHub.consume("autocomplete.provider", "^1.0.0", (service) => {
+        if (service !== autocomplete) return;
+        return new Disposable(() => {
+          availableDuringCleanup = available();
+          const before = invalidate.calls.count();
+          changed.emit("change");
+          invalidatedDuringCleanup = invalidate.calls.count() !== before;
+        });
+      }),
+    );
+    // The REPL publishes autocomplete ahead of its kernel and context.
+    const activation = publishActivation({
+      "autocomplete.provider": autocomplete,
+      "jupyter.kernel": retiring,
+    });
+    await settle();
+    expect(available()).toBe(true);
+    peek.calls.reset();
+
+    activation.dispose();
+
+    expect(availableDuringCleanup).toBe(false);
+    expect(invalidatedDuringCleanup).toBe(false);
+    expect(peek).not.toHaveBeenCalled();
+    expect(available()).toBe(true);
   });
 
   it("keeps a shared provider bound until its last edge is withdrawn", async () => {
@@ -183,6 +262,45 @@ describe("explorer provider ownership", () => {
       await opening;
 
       expect(earlier.requests).toEqual([]);
+      expect(store.kernel).toBeNull();
+    } finally {
+      dialog.resolve({ filePaths: [] });
+      editor.destroy();
+    }
+  });
+
+  it("drops a file dialog from a retired activation even if the same service returns", async () => {
+    const kernel = fakeKernel();
+    const service = provider(kernel);
+    const autocomplete = {};
+    const hub = lumine.packages.serviceHub;
+    leases.add(
+      hub.consume("autocomplete.provider", "^1.0.0", (value) => {
+        if (value !== autocomplete) return;
+        return new Disposable(() => publish("jupyter.kernel", service));
+      }),
+    );
+    const activation = publishActivation({
+      "autocomplete.provider": autocomplete,
+      "jupyter.kernel": service,
+    });
+    const target = lumine.workspace.getElement();
+    jasmine.attachToDOM(target);
+    const editor = await lumine.workspace.open();
+    const dialog = Promise.withResolvers();
+    try {
+      const { window } = lumine.workspace.resolveCommandContext(target);
+      const showDialog = spyOn(window, "showOpenDialog").and.returnValue(dialog.promise);
+      await settle();
+      const opening = lumine.commands.dispatch(target, "jupyter-explorer:open-data-file");
+      expect(showDialog).toHaveBeenCalledTimes(1);
+
+      activation.dispose();
+      dialog.resolve({ filePaths: ["data.parquet"] });
+      await opening;
+
+      expect(service.onDidRemoveKernel).toHaveBeenCalledTimes(2);
+      expect(kernel.requests).toEqual([]);
       expect(store.kernel).toBeNull();
     } finally {
       dialog.resolve({ filePaths: [] });
