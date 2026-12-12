@@ -80,6 +80,60 @@ describe("explorer provider ownership", () => {
     expect(pane.destroyed).toBe(true);
   });
 
+  it("resets the store once per withdrawal and once per open pane at deactivation", async () => {
+    const lease = publish("jupyter.kernel", provider());
+    await settle();
+    const first = main.deserializeExplorerPane();
+    const reset = spyOn(store, "reset").and.callThrough();
+    lease.dispose();
+    expect(first.isDestroyed()).toBeTrue();
+    expect(reset).toHaveBeenCalledTimes(1);
+    const second = main.deserializeExplorerPane();
+    main.deactivate();
+    expect(second.isDestroyed()).toBeTrue();
+    expect(reset).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a replacement pane's autocomplete service during synchronous reopening", () => {
+    const item = main.deserializeExplorerPane();
+    const previous = main.consumeAutocompleteWatchEditor(() => new Disposable());
+    const service = jasmine.createSpy("new completions").and.callFake(() => new Disposable());
+    let replacement;
+    item.onDidDestroy(() => {
+      replacement = main.deserializeExplorerPane();
+      main.consumeAutocompleteWatchEditor(service);
+    });
+    main.deactivate();
+    previous.dispose();
+    expect(main.deserializeExplorerPane()).toBe(replacement);
+    const { autocompleteConsumer } = require("../lib/autocomplete");
+    const editor = {};
+    try {
+      autocompleteConsumer.watchPanelEditor(editor);
+      expect(service).toHaveBeenCalledWith(editor, ["default", "workspace-center"]);
+    } finally {
+      autocompleteConsumer.forget(editor);
+    }
+  });
+
+  it("releases a failing pane and its kernel binding before allowing a fresh open", async () => {
+    const detach = jasmine.createSpy("detach kernel listener");
+    publish("jupyter.kernel", { ...provider(), onDidRemoveKernel: () => new Disposable(detach) });
+    await settle();
+    const item = main.deserializeExplorerPane();
+    lumine.workspace.getCenter().getActivePane().addItem(item);
+    const destroy = item.component.destroy.bind(item.component);
+    spyOn(item.component, "destroy").and.callFake(() => {
+      destroy();
+      throw new Error("component cleanup failed");
+    });
+    expect(() => main.deactivate()).toThrowError("component cleanup failed");
+    expect(lumine.workspace.paneForItem(item)).toBeUndefined();
+    expect(item.emitter.disposed).toBeTrue();
+    expect(detach).toHaveBeenCalledTimes(1);
+    expect(main.deserializeExplorerPane()).not.toBe(item);
+  });
+
   it("restores the previous kernel and context without closing the pane", async () => {
     const earlier = fakeKernel();
     const current = fakeKernel();
