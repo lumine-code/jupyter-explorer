@@ -2,7 +2,7 @@
 /** @jsxFrag etch.Fragment */
 const InputBudget = require("./input-budget");
 const etch = require("@lumine-code/etch");
-const { CompositeDisposable } = require("lumine");
+const { AnimationFrame, CompositeDisposable } = require("lumine");
 const { INDEX_COLUMN } = require("./explorer-store");
 const { renderExplorerGrid } = require("./explorer-grid");
 const { autocompleteConsumer: AutocompleteConsumer } = require("./autocomplete");
@@ -1307,7 +1307,7 @@ class Explorer {
   constructor(props) {
     this.props = props;
     this.destroyed = false;
-    this.focusFrame = null;
+    this.focusFrame = new AnimationFrame();
     etch.initialize(this);
     this.didMount();
     this.storeSubscription = this.props.store.onDidUpdate(() => this.update());
@@ -1361,32 +1361,58 @@ class Explorer {
     });
   }
 
-  // After a drill (Enter) / drill-up (Backspace), the new level replaces the
-  // grid; once it has rendered (loading done, payload present) move focus back
-  // to it so keyboard navigation continues without an extra click.
+  // Capture the focus that initiated navigation before the asynchronous
+  // query can replace its grid or the user can move to another control.
   update() {
     if (this.destroyed) return Promise.resolve();
+    const store = this.props.store;
+    if (store.focusToken !== this._lastFocusToken) {
+      this._lastFocusToken = store.focusToken;
+      this.cancelDrillFocus();
+      const document = this.element.ownerDocument;
+      const origin = document.activeElement;
+      if (this.refs.body.contains(origin) || this.refs.toolbar.contains(origin)) {
+        this.drillFocus = { document, origin, path: store.path };
+      }
+    }
     return etch.update(this).then(() => this.didUpdate());
   }
 
   didUpdate() {
-    if (this.destroyed) return;
+    if (!this.drillFocus) return;
     const store = this.props.store;
-    if (store.focusToken !== this._lastFocusToken && !store.loading && store.payload) {
-      this._lastFocusToken = store.focusToken;
-      if (this.focusFrame !== null) this.focusFrameWindow.cancelAnimationFrame(this.focusFrame);
-      this.focusFrameWindow = this.element.ownerDocument.defaultView;
-      this.focusFrame = this.focusFrameWindow.requestAnimationFrame(() => {
-        this.focusFrame = null;
-        if (!this.destroyed) this.focusBody();
-      });
-    }
+    if (store.loading) return;
+    const { document, origin, path } = this.drillFocus;
+    this.drillFocus = null;
+    const { payload } = store;
+    if (!payload || store.path !== path) return;
+    this.focusFrame.schedule(document.defaultView, () => {
+      if (
+        this.element.ownerDocument !== document ||
+        !this.element.isConnected ||
+        !document.hasFocus() ||
+        store.loading ||
+        store.path !== path ||
+        store.payload !== payload
+      )
+        return;
+      const focused = document.activeElement;
+      // Replacing a focused grid can leave focus on the document body.
+      if (focused === origin || (!origin.isConnected && focused === document.body))
+        this.focusBody();
+    });
+  }
+
+  cancelDrillFocus() {
+    this.drillFocus = null;
+    this.focusFrame.cancel();
   }
 
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
-    if (this.focusFrame !== null) this.focusFrameWindow.cancelAnimationFrame(this.focusFrame);
+    this.drillFocus = null;
+    this.focusFrame.dispose();
     this.storeSubscription?.dispose();
     this._bodyCommands?.dispose();
     this._toolbarCommands?.dispose();

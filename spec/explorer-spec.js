@@ -47,6 +47,35 @@ describe("data explorer", () => {
 
   const body = () => component.element.querySelector(".explorer-body");
 
+  jasmine.itWithDocumentFocus(
+    "returns focus to drill results only while navigation still owns it",
+    async () => {
+      jasmine.useRealClock();
+      jasmine.attachToDOM(component.element);
+      const focus = spyOn(component, "focusBody").and.callThrough();
+      const other = document.createElement("button");
+      jasmine.attachToDOM(other);
+      body().focus();
+      store.focusToken++;
+      store.loading = true;
+      await component.update();
+      other.focus();
+      store.loading = false;
+      store.payload = { kind: "scalar", repr: "42" };
+      await component.update();
+      await window.waitForFrames(() => !component.focusFrame.pending);
+      expect(document.activeElement).toBe(other);
+      expect(focus).not.toHaveBeenCalled();
+
+      body().focus();
+      store.focusToken++;
+      await component.update();
+      await window.waitForFrames(() => !component.focusFrame.pending);
+      expect(focus).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(body().querySelector(".explorer-scalar"));
+    },
+  );
+
   it("asks for an expression before anything is loaded", () => {
     flush(component);
     expect(body().textContent).toContain("No data loaded");
