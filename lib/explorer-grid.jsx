@@ -70,6 +70,7 @@ class ExplorerCanvasGrid extends CanvasGrid {
     this.props = props;
     const scrollbar = lumine.scrollbars.attach(this.scrollElement, { policy: "auto" });
     if (scrollbar) this.disposables.push(scrollbar);
+    this.disposables.push(lumine.scrollbars.bindGrid(this));
     this.disposables.push(
       lumine.scrollbars.observe(this.scrollElement, (geometry) => {
         this.setScrollEndInset(geometry.scrollEndInset || 0);

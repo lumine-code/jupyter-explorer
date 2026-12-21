@@ -925,7 +925,7 @@ function renderSummaryView({ store }) {
     <div
       className="explorer-table-wrapper native-key-bindings"
       tabIndex={0}
-      attributes={{ "data-scrollbar": "auto" }}
+      attributes={{ "data-scrollbar": "auto", "data-scroll-wheel": "" }}
     >
       <table className="explorer-table">
         <thead>
@@ -962,7 +962,7 @@ function renderColumnProfile(store) {
     <div
       className="explorer-column-profile native-key-bindings"
       tabIndex={0}
-      attributes={{ "data-scrollbar": "auto" }}
+      attributes={{ "data-scrollbar": "auto", "data-scroll-wheel": "" }}
     >
       <div className="explorer-profile-label">
         {profile.label}: exact profile of all {profile.total} matching rows (
