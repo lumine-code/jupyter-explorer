@@ -1,9 +1,9 @@
 {
   "title": "jupyter-explorer",
   "description": "Inspect the values of a live NumPy array in the data grid.",
-  "recordedOn": "2026-11-28",
-  "sourceRevision": "05668029b63818b6b550e2e1b69520177f65bd1a",
-  "themeSourceRevision": "2302efb349b261bfa8427e96c00d38a90ff8f364",
+  "recordedOn": "2026-12-22",
+  "sourceRevision": "0aaa66e7b3bc01b9613e66926650dbb645f84b3b",
+  "themeSourceRevision": "a642648e45c2d2e17f91334854a9def9c591bb79",
   "mode": "normal",
   "fontSettings": "default",
   "scenario": "demo.js",
@@ -11,8 +11,8 @@
   "environment": {
     "platform": "win32",
     "arch": "x64",
-    "electron": "45.5.0",
-    "chrome": "156.0.8078.109",
+    "electron": "45.8.2",
+    "chrome": "156.0.8078.159",
     "devicePixelRatio": 1,
     "locale": "en-GB",
     "fontFamily": "Fira Code, Menlo, DejaVu Sans Mono, Consolas, monospace",
@@ -21,42 +21,42 @@
   },
   "viewport": { "width": 1200, "height": 760 },
   "cornerRadius": 10,
-  "privacy": { "version": 1, "location": "workspace-scratch", "textChecked": true },
+  "privacy": { "version": 1, "location": "local-scratch", "textChecked": true },
   "sources": {
     "editor": {
-      "revision": "3cdc594dfd5fadf7a8ed8a0fb52b1a136c348a3c",
-      "dirty": true,
-      "workingTreeHash": "aa0ef368575b505f538d18a75760bd6d02511034e95643ae0fe4629383a05cc1"
+      "revision": "9dcef5ab4002bd9482ea3d692ed63fa9117057b7",
+      "dirty": false,
+      "workingTreeHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     },
     "package": {
-      "revision": "05668029b63818b6b550e2e1b69520177f65bd1a",
-      "dirty": true,
-      "workingTreeHash": "34b3fa3a1098e0350aa793375a6c9e0ef3de6d649c58a40df53507fa191af2b2"
+      "revision": "0aaa66e7b3bc01b9613e66926650dbb645f84b3b",
+      "dirty": false,
+      "workingTreeHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     },
     "jupyter-explorer": {
-      "revision": "05668029b63818b6b550e2e1b69520177f65bd1a",
-      "dirty": true,
-      "workingTreeHash": "34b3fa3a1098e0350aa793375a6c9e0ef3de6d649c58a40df53507fa191af2b2"
+      "revision": "0aaa66e7b3bc01b9613e66926650dbb645f84b3b",
+      "dirty": false,
+      "workingTreeHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     },
     "jupyter-cells": {
-      "revision": "6f7842d65a3a777542f173424ad1392bd7dda261",
+      "revision": "1a011c736b193472f571648bc2c1a700d11498dd",
       "dirty": false,
       "workingTreeHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     },
     "jupyter-repl": {
-      "revision": "0137b2c86e310b2b7ae98cfee93aed1b93c055d8",
-      "dirty": true,
-      "workingTreeHash": "da9c2d9d232009791998bee0e74801cd48012a614f670ab6a14a5521c36ed36c"
+      "revision": "aaf5c79d8b4dcee7ae0c46056e4e1b3a1300b93b",
+      "dirty": false,
+      "workingTreeHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     },
     "language-python": {
-      "revision": "eec73356069a77ac8a5995f4cff39d379fc82692",
+      "revision": "5f3f48611f84009e45dc0dab7143330606337378",
       "dirty": false,
       "workingTreeHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     },
     "one-theme": {
-      "revision": "2302efb349b261bfa8427e96c00d38a90ff8f364",
-      "dirty": true,
-      "workingTreeHash": "b6ee5bef3d3236a2db8c1f2429210f44e2fdc70d7ebe0b3aeade945bde8d3ff5"
+      "revision": "a642648e45c2d2e17f91334854a9def9c591bb79",
+      "dirty": false,
+      "workingTreeHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     }
   },
   "fixtures": [
@@ -71,14 +71,14 @@
       "label": "Inspect the values of a live NumPy array in the data grid.",
       "width": 900,
       "height": 450,
-      "sha256": "2770f020640cd894718110143a2b752b8a14eec8aff02f7c1087bf557adecca9"
+      "sha256": "b5f186653ead1755b7a6e4f96e732948e0fed89fb675c231348de42c60a88e3f"
     },
     {
       "file": "demo-2.png",
       "label": "Plot the same live array as a line chart.",
       "width": 1200,
       "height": 760,
-      "sha256": "134ac456a771a4a0887c012e08d2f5d6c8eb73b9c8d1dbeead3dfdc9b95abaec"
+      "sha256": "c99f327dbbe71b05aec2869405e5fbbe4cf3d46fba57cc840cc279cdc807b717"
     }
   ]
 }
