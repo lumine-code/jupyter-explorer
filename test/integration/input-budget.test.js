@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const { TextBuffer } = require("lumine");
 const etch = require("@lumine-code/etch");
 function hugeSource() {
@@ -56,12 +55,7 @@ describe("explorer expression input budget", () => {
     assert.equal(store.loading, false);
     const build = t.mock.method(store, "setError", () => {});
     store.refresh();
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        build.mock.calls,
-        [store.expressionError],
-      ),
-    );
+    globalThis.assertCalledWith(build, store.expressionError);
     assert.equal(store.setExpression("x".repeat(65536)), true);
     assert.equal(store.expression.length, 65536);
   });

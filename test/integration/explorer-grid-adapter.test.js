@@ -1,6 +1,5 @@
 const { describe, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const { ExplorerCanvasGrid, gridOptions } = require("../../lib/explorer-grid");
 const ExplorerSearchAdapter = require("../../lib/explorer-search");
 
@@ -40,10 +39,7 @@ describe("Explorer CanvasGrid adapter", () => {
     const reveal = t.mock.method(lumine.scrollbars, "reveal", () => {});
     grid = new ExplorerCanvasGrid(props());
     grid.moveActiveSelectionTo(0, 0);
-    assert.deepEqual(
-      reveal.mock.calls.map((call) => call.arguments),
-      [[grid.scrollElement]],
-    );
+    assert.deepEqual(globalThis.callArgs(reveal), [[grid.scrollElement]]);
     const element = grid.scrollElement;
     grid.destroy();
     reveal.mock.resetCalls();
@@ -74,14 +70,8 @@ describe("Explorer CanvasGrid adapter", () => {
       lumine.commands.dispatch(grid.element, "core:confirm");
       await confirm.mock.calls.at(-1).result;
       assert.equal(firstDrill.mock.callCount(), 0);
-      assert.deepEqual(
-        nextDrill.mock.calls.map((call) => call.arguments),
-        [[0, captured]],
-      );
-      assert.deepEqual(
-        reveal.mock.calls.map((call) => call.arguments),
-        [[grid.scrollElement]],
-      );
+      assert.deepEqual(globalThis.callArgs(nextDrill), [[0, captured]]);
+      assert.deepEqual(globalThis.callArgs(reveal), [[grid.scrollElement]]);
       assert.deepEqual(grid.getScrollState(), before);
     });
   }
@@ -152,7 +142,7 @@ describe("Explorer CanvasGrid adapter", () => {
 
     grid.options.onConfirm({ windowRow: 0 });
     const [row, state] = onDrill.mock.calls.at(-1).arguments;
-    assert.ok(row === 0);
+    assert.equal(row, 0);
     assert.equal(state.selectionMode, "cell");
     assert.deepEqual(state.active, { row: 1, column: 1 });
   });
@@ -222,7 +212,7 @@ describe("Explorer CanvasGrid adapter", () => {
     await assert.doesNotReject(grid.destroy());
 
     assert.equal(onDestroy.mock.callCount(), 1);
-    assert.ok(onDestroy.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [grid])));
+    globalThis.assertCalledWith(onDestroy, grid);
     assert.equal(grid.destroyed, true);
     assert.equal(element.isConnected, false);
   });

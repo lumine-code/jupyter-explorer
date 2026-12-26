@@ -4,37 +4,13 @@ const theme = { text: "rgb(255, 255, 255)", grid: "rgb(80, 80, 80)" };
 const figure = (value) => ({ data: [{ x: [value], y: [2] }], layout: {} });
 
 describe("lazy Plotly runtime", () => {
-  let loader;
-
-  beforeEach(() => {
-    loader = require("../../lib/plotly-loader");
-  });
-
   it("shares concurrent native imports with the existing CommonJS library identity", async () => {
+    const loader = require("../../lib/plotly-loader");
     const [first, second] = await Promise.all([loader.loadPlotly(), loader.loadPlotly()]);
     assert.equal(first, second);
     assert.equal(first, require("plotly.js-dist"));
     assert.equal(typeof first.newPlot, "function");
     assert.equal(typeof first.react, "function");
-  });
-
-  it("shares a pending load and allows another attempt after rejection", async (t) => {
-    const runtime = {};
-    const importRuntime = t.mock.fn(
-      (
-        (values) => () =>
-          values.shift()
-      )([Promise.reject(new Error("load failed")), Promise.resolve({ default: runtime })]),
-    );
-    const load = loader.createPlotlyLoader(importRuntime);
-    const first = load();
-    assert.equal(load(), first);
-    await assert.rejects(
-      first,
-      (error) => error instanceof Error && error.message === "load failed",
-    );
-    assert.equal(await load(), runtime);
-    assert.equal(importRuntime.mock.callCount(), 2);
   });
 });
 

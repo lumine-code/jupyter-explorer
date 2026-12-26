@@ -1,6 +1,5 @@
 const { describe, it, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const { recordRequest, settle } = require("../helpers/request-fixture");
 const { execFileSync } = require("node:child_process");
 const { backendCode, requestCode, fileExpression } = require("../../lib/kernel-query");
@@ -143,16 +142,16 @@ if (python)
         nextOffset: null,
       });
     });
-    it("keeps empty filtered views, null sorting, and session release well-defined", async () => {
+    it("keeps empty filtered views, null sorting, and session release well-defined", () => {
       const result = evaluate(
         "_jupyter_explorer_open('test', [3,None,1,2], 'data')",
         `ordered = _jupyter_explorer_query({'session':'test','action':'query','sort':{'column':0,'direction':-1}})\nempty = _jupyter_explorer_query({'session':'test','action':'query','filters':[{'column':0,'operator':'range','min':50}]})\nprofile = _jupyter_explorer_query({'session':'test','action':'profile','column':0})\n_jupyter_explorer_query({'session':'test','action':'close'})\nprint(json.dumps({'ordered':ordered,'empty':empty,'profile':profile,'released':'test' not in _jupyter_explorer_sessions}))`,
       );
       assert.deepEqual(result.ordered.rows, [[3], [2], [1], [null]]);
-      assert.ok(result.empty.row_count === 0);
+      assert.equal(result.empty.row_count, 0);
       assert.deepEqual(result.empty.rows, []);
-      assert.ok(result.profile.total === 0);
-      assert.ok(result.profile.distinct === 0);
+      assert.equal(result.profile.total, 0);
+      assert.equal(result.profile.distinct, 0);
       assert.equal(result.released, true);
     });
     it("drops dataframe references across repeated drill-sized sessions", async (t) => {
@@ -162,8 +161,8 @@ if (python)
         "import pandas as pd, weakref, gc\nrefs = []",
         `for depth in range(20):\n    obj = pd.DataFrame({'n': range(2000)})\n    refs.append(weakref.ref(obj))\n    _jupyter_explorer_open(str(depth), obj, 'data')\n    del obj\n    _jupyter_explorer_query({'session':str(depth),'action':'page','offset':1500,'limit':2})\n    _jupyter_explorer_query({'session':str(depth),'action':'close'})\ngc.collect()\nprint(json.dumps({'live':sum(ref() is not None for ref in refs),'sessions':len(_jupyter_explorer_sessions)}))`,
       );
-      assert.ok(result.live === 0);
-      assert.ok(result.sessions === 0);
+      assert.equal(result.live, 0);
+      assert.equal(result.sessions, 0);
     });
     it("limits orphan sessions without evicting the most recently read table", () => {
       const result = evaluate(
@@ -500,17 +499,10 @@ describe("paged explorer lifecycle", () => {
     assert.equal(search.getResultCount(), 1);
     search.selectNext();
     await settle();
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        reveal.mock.calls,
-        [
-          {
-            row: 9200,
-            column: 0,
-          },
-        ],
-      ),
-    );
+    globalThis.assertCalledWith(reveal, {
+      row: 9200,
+      column: 0,
+    });
     search.destroy();
     await settle();
   });
@@ -583,7 +575,7 @@ describe("paged explorer lifecycle", () => {
     store.reset();
     const cleanup = source.requests.at(-1);
     assert.ok(cleanup.code.includes('\\"action\\":\\"close\\"'));
-    assert.ok(cleanup.specification.timeoutMs === 0);
+    assert.equal(cleanup.specification.timeoutMs, 0);
     assert.equal(cleanup.specification.priority, undefined);
     cleanup.finish({ status: "unavailable" });
     await settle();

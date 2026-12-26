@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const path = require("node:path");
 
 describe("Explorer native axis controls", () => {
@@ -70,31 +69,15 @@ describe("Explorer native axis controls", () => {
       for (const [label, axis, range] of axes) {
         component.element.querySelector(`[title="Stretch ${label} axis"]`).click();
         await Promise.resolve();
-        assert.ok(
-          ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-            relayout.mock.calls,
-            [
-              plot.refs.container,
-              {
-                [threeD ? `scene.${axis}.range` : `${axis}.range`]: range,
-              },
-            ],
-          ),
-        );
+        globalThis.assertCalledWith(relayout, plot.refs.container, {
+          [threeD ? `scene.${axis}.range` : `${axis}.range`]: range,
+        });
       }
       component.element.querySelector('[title="Compress X axis"]').click();
       await Promise.resolve();
-      assert.ok(
-        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-          relayout.mock.calls,
-          [
-            plot.refs.container,
-            {
-              [threeD ? "scene.xaxis.range" : "xaxis.range"]: [-1.25, 11.25],
-            },
-          ],
-        ),
-      );
+      globalThis.assertCalledWith(relayout, plot.refs.container, {
+        [threeD ? "scene.xaxis.range" : "xaxis.range"]: [-1.25, 11.25],
+      });
     }
   });
 });

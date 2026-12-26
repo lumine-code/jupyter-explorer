@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const { Emitter, Disposable } = require("lumine");
 const { AutocompleteWatchEditor } = require("../../lib/autocomplete");
 
@@ -25,12 +24,7 @@ describe("explorer expression autocomplete service lifecycle", () => {
       )(new Disposable()),
     );
     consumer.consume(service);
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        service.mock.calls,
-        [editor, ["default", "workspace-center"]],
-      ),
-    );
+    globalThis.assertCalledWith(service, editor, ["default", "workspace-center"]);
   });
 
   it("moves existing editors to a replacement and ignores the old detach", (t) => {
@@ -47,7 +41,7 @@ describe("explorer expression autocomplete service lifecycle", () => {
     assert.equal(newWatch.dispose.mock.callCount(), 0);
     emitter.emit("destroy");
     assert.equal(newWatch.dispose.mock.callCount(), 1);
-    assert.ok(consumer.editors.size === 0);
+    assert.equal(consumer.editors.size, 0);
   });
 
   it("reconnects existing editors to the previous live service through ServiceHub", (t) => {
@@ -64,20 +58,14 @@ describe("explorer expression autocomplete service lifecycle", () => {
       consumer.watchPanelEditor(editor);
       const currentWatch = consumer.editors.get(editor);
       duplicate.dispose();
-      assert.deepEqual(
-        current.mock.calls.map((call) => call.arguments),
-        [[editor, ["default", "workspace-center"]]],
-      );
+      assert.deepEqual(globalThis.callArgs(current), [[editor, ["default", "workspace-center"]]]);
       assert.equal(consumer.editors.get(editor), currentWatch);
       assert.equal(currentWatch.disposed, false);
 
       second.dispose();
 
       assert.equal(currentWatch.disposed, true);
-      assert.deepEqual(
-        earlier.mock.calls.map((call) => call.arguments),
-        [[editor, ["default", "workspace-center"]]],
-      );
+      assert.deepEqual(globalThis.callArgs(earlier), [[editor, ["default", "workspace-center"]]]);
       const earlierWatch = consumer.editors.get(editor);
       first.dispose();
       assert.equal(earlierWatch.disposed, true);

@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const { CompositeDisposable, Disposable, Emitter } = require("lumine");
 const { recordRequest, generationKernel, settle } = require("../helpers/request-fixture");
 
@@ -111,12 +110,7 @@ describe("explorer provider ownership", () => {
     const editor = {};
     try {
       autocompleteConsumer.watchPanelEditor(editor);
-      assert.ok(
-        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-          service.mock.calls,
-          [editor, ["default", "workspace-center"]],
-        ),
-      );
+      globalThis.assertCalledWith(service, editor, ["default", "workspace-center"]);
     } finally {
       autocompleteConsumer.forget(editor);
     }
@@ -419,6 +413,6 @@ describe("explorer provider ownership", () => {
     main.deactivate();
     finish({ filePaths: ["data.parquet"] });
     assert.equal(await opening, undefined);
-    assert.ok(kernel.requests.length === 0);
+    assert.equal(kernel.requests.length, 0);
   });
 });

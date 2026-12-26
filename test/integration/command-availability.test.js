@@ -77,10 +77,7 @@ describe("explorer passive kernel availability", () => {
       );
       assert.equal(lookup.mock.callCount(), 0);
       await lumine.commands.dispatch(second.getElement(), "jupyter-explorer:open-data-file");
-      assert.deepEqual(
-        lookup.mock.calls.map((call) => call.arguments),
-        [[second]],
-      );
+      assert.deepEqual(globalThis.callArgs(lookup), [[second]]);
       assert.equal(dialog.mock.callCount(), 1);
       second.destroy();
       assert.equal(

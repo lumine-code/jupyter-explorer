@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const { Disposable } = require("lumine");
 const { recordRequest, generationKernel, settle } = require("../helpers/request-fixture");
 function kernel() {
@@ -48,9 +47,9 @@ describe("jupyter-explorer command context ownership", () => {
     await settle();
     lumine.commands.dispatch(editor.element, "jupyter-explorer:explore");
     await settle();
-    assert.ok(lookup.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [editor])));
+    globalThis.assertCalledWith(lookup, editor);
     assert.equal(require("../../lib/explorer-store").explorerStore.kernel, target);
-    assert.ok(active.requests.length === 0);
+    assert.equal(active.requests.length, 0);
   });
   it("keeps the new context when an older edge for the same service object detaches", async (t) => {
     const target = kernel();
@@ -71,7 +70,7 @@ describe("jupyter-explorer command context ownership", () => {
     old.dispose();
     lumine.commands.dispatch(editor.element, "jupyter-explorer:explore");
     await settle();
-    assert.ok(lookup.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [editor])));
+    globalThis.assertCalledWith(lookup, editor);
     assert.ok(target.requests.length > 0);
     current.dispose();
   });

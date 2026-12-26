@@ -43,6 +43,6 @@ main.deactivate();
       timeout: 15000,
       windowsHide: true,
     });
-    assert.ok(result.status === 0, result.stderr || result.error?.message);
+    assert.equal(result.status, 0, result.stderr || result.error?.message);
   });
 });

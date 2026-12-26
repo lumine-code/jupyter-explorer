@@ -211,7 +211,7 @@ function serialize(setup, expression, includeSummary = false) {
 }
 if (python)
   describe("bounded Python explorer serialization", () => {
-    it("slices a tuple before iterating instead of materializing the whole input", async () => {
+    it("slices a tuple before iterating instead of materializing the whole input", () => {
       const payload = serialize(
         "class BoundedTuple(tuple):\n    def __iter__(self):\n        raise RuntimeError('whole tuple iteration')\ndata = BoundedTuple(range(2000))",
         "data",
@@ -220,7 +220,7 @@ if (python)
       assert.equal(payload.rows.length, 1000);
       assert.equal(payload.total_rows, 2000);
     });
-    it("stops dictionary iteration at the displayed row limit", async () => {
+    it("stops dictionary iteration at the displayed row limit", () => {
       const payload = serialize(
         "class BoundedDict(dict):\n    def items(self):\n        for i in range(2000):\n            if i >= 1000:\n                raise RuntimeError('read beyond displayed rows')\n            yield i, i\ndata = BoundedDict.fromkeys(range(2000))",
         "data",

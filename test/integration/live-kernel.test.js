@@ -50,7 +50,7 @@ describe(
           kernel,
           "import json\nprint(json.dumps(len(globals().get('_jupyter_explorer_sessions', {}))))",
         );
-        assert.ok(remaining === 0);
+        assert.equal(remaining, 0);
       },
       { timeout: 20000 },
     );
