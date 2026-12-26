@@ -7,11 +7,7 @@ describe("Explorer bootstrap ownership", () => {
     const script = `
 const assert = require("node:assert/strict");
 const Module = require("node:module");
-const requireCore = Module.createRequire(${JSON.stringify(require.resolve("lumine"))});
-const api = {
-  ...requireCore("@lumine-code/event-kit"),
-  ServiceSelection: requireCore("../src/service-selection"),
-};
+const api = require(${JSON.stringify(require.resolve("lumine"))});
 const load = Module._load;
 Module._load = function(name, ...args) { return name === "lumine" ? api : load.call(this, name, ...args); };
 const subscribe = () => new api.Disposable();
