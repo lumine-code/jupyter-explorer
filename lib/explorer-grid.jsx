@@ -1,6 +1,7 @@
 /** @jsx etch.dom */
 const etch = require("@lumine-code/etch");
 const { CanvasGrid } = require("@lumine-code/canvas-grid");
+const { PAGE_SIZE } = require("./explorer-store");
 
 function columnsForPayload(payload, { sortColumn = null, sortDirection = 0 } = {}) {
   return payload.columns.map((label, index) => ({
@@ -52,7 +53,7 @@ function gridOptions(props) {
     ariaLabel: "Data explorer grid",
     columns: columnsForPayload(props.payload, props),
     ...(props.payload.paged
-      ? { rowCount: props.payload.row_count, pageSize: 200, fetchRows: props.fetchRows }
+      ? { rowCount: props.payload.row_count, pageSize: PAGE_SIZE, fetchRows: props.fetchRows }
       : { rows: props.payload.rows }),
     copyRows: false,
     clipboard: lumine.clipboard,
@@ -101,7 +102,7 @@ class ExplorerCanvasGrid extends CanvasGrid {
       const data = {
         columns: columnsForPayload(props.payload, props),
         ...(props.payload.paged
-          ? { rowCount: props.payload.row_count, fetchRows: props.fetchRows, pageSize: 200 }
+          ? { rowCount: props.payload.row_count, fetchRows: props.fetchRows, pageSize: PAGE_SIZE }
           : { rows: props.payload.rows }),
       };
       if (props.payload.paged) this.setData(data);
@@ -149,6 +150,7 @@ class ExplorerCanvasGrid extends CanvasGrid {
 
 function renderExplorerGrid(store) {
   const payload = store.payload;
+  const current = () => payload === store.payload && !store.loading && !store.profileLoading;
   if (!payload) return null;
   if (!Array.isArray(payload.rows) || !Array.isArray(payload.columns)) {
     return (
@@ -165,10 +167,10 @@ function renderExplorerGrid(store) {
     <ExplorerCanvasGrid
       ref={store.setActiveGrid}
       payload={payload}
-      fetchRows={store.fetchRows}
+      fetchRows={(request) => store.fetchRows({ ...request, payload })}
       navMeta={payload.navmeta}
-      onDrill={(row, state) => store.drillInto(row, state)}
-      restoreState={store.pendingRestore}
+      onDrill={(row, state) => current() && store.drillInto(row, state)}
+      restoreState={store.loading ? null : store.pendingRestore}
       onRestored={() => store.clearPendingRestore()}
       onDestroy={(grid) => {
         if (store.activeGrid === grid) store.setActiveGrid(null);
@@ -178,8 +180,8 @@ function renderExplorerGrid(store) {
       searchCurrentIndex={store.searchCurrentIndex}
       sortColumn={store.sortColumn}
       sortDirection={store.sortDirection}
-      onSort={store.sortByColumn}
-      onClearSelected={() => store.setSelectedRow(null)}
+      onSort={(...args) => current() && store.sortByColumn(...args)}
+      onClearSelected={() => current() && store.setSelectedRow(null)}
     />
   );
 }

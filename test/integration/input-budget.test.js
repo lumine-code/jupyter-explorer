@@ -48,10 +48,12 @@ describe("explorer expression input budget", () => {
   });
   it("cancels pending evaluation and blocks refresh of the old expression until recovery", (t) => {
     store.expression = "old";
-    store.fetchController = new AbortController();
+    const controller = new AbortController();
+    store.fetchController = controller;
     store.loading = true;
     store.setExpression("x".repeat(65537));
-    assert.equal(store.fetchController.signal.aborted, true);
+    assert.equal(controller.signal.aborted, true);
+    assert.equal(store.fetchController, null);
     assert.equal(store.loading, false);
     const build = t.mock.method(store, "setError", () => {});
     store.refresh();

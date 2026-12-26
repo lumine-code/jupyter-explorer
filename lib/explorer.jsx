@@ -952,12 +952,14 @@ function renderSummaryView({ store }) {
 }
 
 function renderColumnProfile(store) {
-  if (store.profileLoading) return renderMessage("Profiling all matching rows…");
   if (store.profileError)
     return renderMessage(<span className="text-error">{store.profileError}</span>);
   const profile = store.profile;
   if (!profile)
     return renderMessage("Choose a column and click Profile to compute full-data statistics.");
+  const filter = (rule) => {
+    if (store.profile === profile && !store.loading && !store.profileLoading) store.addFilter(rule);
+  };
   return (
     <div
       className="explorer-column-profile native-key-bindings"
@@ -990,7 +992,7 @@ function renderColumnProfile(store) {
               className="btn explorer-profile-bin"
               title={`${bin.min} … ${bin.max}: ${bin.count} rows`}
               onClick={() =>
-                store.addFilter({
+                filter({
                   column: profile.column,
                   operator: "range",
                   min: bin.min,
@@ -1017,7 +1019,7 @@ function renderColumnProfile(store) {
             className="btn"
             title="Filter all views by this value"
             onClick={() =>
-              store.addFilter({ column: profile.column, operator: "equals", value: entry.value })
+              filter({ column: profile.column, operator: "equals", value: entry.value })
             }
           >
             {formatCell(entry.value)} ({entry.count})
@@ -1029,9 +1031,11 @@ function renderColumnProfile(store) {
 }
 
 function renderDataTools(store) {
-  if (!store.payload?.paged || !store.payload.columns.length) return null;
+  const { payload } = store;
+  if (!payload?.paged || !payload.columns.length) return null;
+  const current = () => store.payload === payload && !store.loading && !store.profileLoading;
   return (
-    <div className="explorer-data-tools">
+    <div className="explorer-data-tools" ref="dataTools">
       <div className="explorer-filter-form">
         <label>
           Column{" "}
@@ -1039,10 +1043,10 @@ function renderDataTools(store) {
             className="input-select"
             value={store.profileColumn}
             onChange={(event) => {
-              store.setProfileColumn(Number(event.target.value));
+              if (current()) store.setProfileColumn(Number(event.target.value));
             }}
           >
-            {store.payload.columns.map((name, index) => (
+            {payload.columns.map((name, index) => (
               <option key={index} value={index}>
                 {name}
               </option>
@@ -1054,6 +1058,7 @@ function renderDataTools(store) {
           aria-label="Filter operation"
           value={store.filterOperator}
           onChange={(event) => {
+            if (!current()) return;
             store.filterOperator = event.target.value;
             store._emitUpdate();
           }}
@@ -1071,25 +1076,24 @@ function renderDataTools(store) {
           value={store.filterValue}
           disabled={["missing", "present"].includes(store.filterOperator)}
           onInput={(event) => {
-            store.filterValue = event.target.value;
+            if (current()) store.filterValue = event.target.value;
           }}
           onKeyDown={(event) => {
-            if (event.key === "Enter") store.applyFilter();
+            if (event.key === "Enter" && current()) store.applyFilter();
           }}
         />
-        <button className="btn" disabled={store.loading} onClick={store.applyFilter}>
+        <button className="btn" onClick={() => current() && store.applyFilter()}>
           Apply Filter
         </button>
         <button
           className="btn"
-          disabled={store.loading || store.profileLoading}
           onClick={() => {
-            store.setViewMode("summary");
+            if (current()) store.setViewMode("summary");
           }}
         >
           Profile
         </button>
-        <button className="btn" disabled={store.loading} onClick={store.refresh}>
+        <button className="btn" onClick={() => current() && store.refresh()}>
           Refresh Data
         </button>
       </div>
@@ -1100,16 +1104,16 @@ function renderDataTools(store) {
               key={filter.column}
               className="btn"
               title="Remove this filter"
-              onClick={() => store.removeFilter(filter.column)}
+              onClick={() => current() && store.removeFilter(filter.column)}
             >
-              {store.payload.columns[filter.column]} {filter.operator}{" "}
+              {payload.columns[filter.column]} {filter.operator}{" "}
               {filter.operator === "range"
                 ? `${filter.min ?? ""}..${filter.max ?? ""}`
                 : (filter.value ?? "")}{" "}
               ×
             </button>
           ))}
-          <button className="btn" onClick={store.clearFilters}>
+          <button className="btn" onClick={() => current() && store.clearFilters()}>
             Clear Filters
           </button>
         </div>
@@ -1139,7 +1143,7 @@ function renderBreadcrumb({ store }) {
             className="explorer-breadcrumb-item"
             disabled={i === path.length - 1}
             title={segment.expression}
-            onClick={() => store.navigateTo(i)}
+            onClick={() => store.path === path && store.navigateTo(i)}
           >
             {segment.label}
           </button>
@@ -1201,7 +1205,6 @@ function renderPayloadMeta({ store, view }) {
     <div className="explorer-object-meta">
       <span className="explorer-object-type">{meta.kind}</span>
       <span className="explorer-object-repr">{meta.detail}</span>
-      {store.loading ? <span className="loading loading-spinner-tiny" /> : null}
     </div>
   );
 }
@@ -1310,6 +1313,7 @@ class Explorer {
     this.focusFrame = new AnimationFrame();
     etch.initialize(this);
     this.didMount();
+    this.syncBusy();
     this.storeSubscription = this.props.store.onDidUpdate(() => this.update());
   }
 
@@ -1375,13 +1379,46 @@ class Explorer {
         this.drillFocus = { document, origin, path: store.path };
       }
     }
+    // Lock the outgoing controls synchronously, including the frame before
+    // Etch patches the expression. Unlock only after the new data is mounted.
+    if (store.loading || store.profileLoading) this.syncBusy();
     return etch.update(this).then(() => this.didUpdate());
+  }
+
+  writeAfterUpdate() {
+    this.syncBusy();
+  }
+
+  syncBusy() {
+    const { loading, profileLoading } = this.props.store;
+    const busy = loading || profileLoading;
+    if (this.busy === busy) return;
+    this.busy = busy;
+    this.element.setAttribute("aria-busy", String(busy));
+    const document = this.element.ownerDocument;
+    for (const control of [this.refs.toolbar, this.refs.dataTools, this.refs.body]) {
+      if (!control) continue;
+      if (busy && control.contains(document.activeElement)) this.busyFocus = document.activeElement;
+      control.inert = busy;
+    }
+    if (!busy) {
+      const origin = this.busyFocus;
+      this.busyFocus = null;
+      if (
+        origin?.isConnected &&
+        this.element.contains(origin) &&
+        document.hasFocus() &&
+        document.activeElement === document.body &&
+        !this.drillFocus
+      )
+        origin.focus({ preventScroll: true });
+    }
   }
 
   didUpdate() {
     if (!this.drillFocus) return;
     const store = this.props.store;
-    if (store.loading) return;
+    if (this.busy) return;
     const { document, origin, path } = this.drillFocus;
     this.drillFocus = null;
     const { payload } = store;
@@ -1391,27 +1428,28 @@ class Explorer {
         this.element.ownerDocument !== document ||
         !this.element.isConnected ||
         !document.hasFocus() ||
-        store.loading ||
+        this.busy ||
         store.path !== path ||
         store.payload !== payload
       )
         return;
       const focused = document.activeElement;
       // Replacing a focused grid can leave focus on the document body.
-      if (focused === origin || (!origin.isConnected && focused === document.body))
-        this.focusBody();
+      if (focused === origin || focused === document.body) this.focusBody();
     });
   }
 
   cancelDrillFocus() {
     this.drillFocus = null;
+    this.busyFocus = null;
     this.focusFrame.cancel();
   }
 
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
-    this.drillFocus = null;
+    this.cancelDrillFocus();
+    this.content = null;
     this.focusFrame.dispose();
     this.storeSubscription?.dispose();
     this._bodyCommands?.dispose();
@@ -1502,6 +1540,7 @@ class Explorer {
 
   handlePointClick = (rowIndex) => {
     const store = this.props.store;
+    if (this.busy) return;
     store.setSelectedRow(store.payload?.row_slots?.[rowIndex] ?? rowIndex);
     store.setViewMode("grid");
   };
@@ -1514,15 +1553,9 @@ class Explorer {
     // died in insertBefore. The fragment is permanent now; only its keyed
     // children come and go.
     let message = null;
-    if (store.loading && !store.payload) {
-      // Only the very first load has nothing to show. A reload or a drill
-      // keeps the current table on screen — swapping it for a loading screen
-      // reads as a flicker when the kernel answers quickly; the toolbar
-      // spinner is the loading cue instead.
-      message = renderMessage("Loading...");
-    } else if (store.error) {
+    if (store.error) {
       message = renderMessage(<span className="text-error">{store.error}</span>);
-    } else if (!store.payload) {
+    } else if (!store.payload && !store.loading) {
       message = renderMessage([
         <div>No data loaded.</div>,
         <div className="text-subtle">
@@ -1531,7 +1564,7 @@ class Explorer {
         </div>,
       ]);
     }
-    const hasData = !message;
+    const hasData = Boolean(store.payload && !message);
 
     // The slot list is CONSTANT: three keyed divs that are always present and
     // hide via a class. Adding or removing a keyed child next to keyed
@@ -1589,6 +1622,30 @@ class Explorer {
     const isChart = view !== "grid" && view !== "summary";
     const hasTable = store.payload && Array.isArray(store.payload.columns);
 
+    // Reuse the committed Etch nodes together. In particular a pending
+    // breadcrumb restore must not run on the grid we are navigating away from.
+    // The expression editor stays live so a new request can supersede this one.
+    if (!this.content || !(store.loading || store.profileLoading)) {
+      this.content = {
+        toolbar: (
+          <div className="explorer-toolbar-row" ref="toolbar" tabIndex={0}>
+            {renderViewToolbar({ store })}
+            {renderBreadcrumb({ store })}
+            {renderPayloadMeta({ store, view })}
+            {isChart && hasTable
+              ? renderChartControls({ store, view, onStretch: this.handleStretch })
+              : null}
+          </div>
+        ),
+        tools: renderDataTools(store),
+        body: (
+          <div className="explorer-body" ref="body" tabIndex={0}>
+            {this.renderBody(store, view, isChart)}
+          </div>
+        ),
+      };
+    }
+
     return (
       <div className="explorer" tabIndex={-1}>
         <div className="explorer-controls">
@@ -1603,20 +1660,15 @@ class Explorer {
               onFocusBody={this.focusBody}
             />
           </div>
-          <div className="explorer-toolbar-row" ref="toolbar" tabIndex={0}>
-            {renderViewToolbar({ store })}
-            {renderBreadcrumb({ store })}
-            {renderPayloadMeta({ store, view })}
-            {isChart && hasTable
-              ? renderChartControls({ store, view, onStretch: this.handleStretch })
-              : null}
-          </div>
-          {renderDataTools(store)}
+          {this.content.toolbar}
+          {this.content.tools}
         </div>
 
-        <div className="explorer-body" ref="body" tabIndex={0}>
-          {this.renderBody(store, view, isChart)}
-        </div>
+        {this.content.body}
+        <span
+          className="explorer-progress loading-spinner-tiny"
+          attributes={{ "aria-hidden": "true" }}
+        />
       </div>
     );
   }

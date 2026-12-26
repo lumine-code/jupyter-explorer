@@ -269,6 +269,217 @@ describe("paged explorer lifecycle", () => {
     finish(request, { matches: [{ row: 9200, column: 0 }], total: 1, limited: false });
   }
 
+  function showPanel(t) {
+    const stylesheet = lumine.themes.requireStylesheet(
+      require("node:path").join(__dirname, "../../styles/main.css"),
+    );
+    const component = new Explorer({ store });
+    const host = document.createElement("div");
+    host.className = "jupyter-explorer";
+    host.style.cssText = "position:fixed; width:720px; height:560px; top:0; left:0";
+    host.appendChild(component.element);
+    globalThis.attachToDOM(host);
+    t.after(() => {
+      component.destroy();
+      host.remove();
+      stylesheet.dispose();
+    });
+    return component;
+  }
+
+  it("keeps a large grid and its filters together until the replacement viewport is ready", async (t) => {
+    const source = await loadPage();
+    const component = showPanel(t);
+    const { element } = component;
+    const grid = store.activeGrid;
+    await window.waitForFrames(() => grid.viewHeight > 0);
+    const body = component.refs.body;
+    const before = body.getBoundingClientRect().toJSON();
+    const oldSort = grid.options.onSort;
+    const incoming = store.payload;
+    store.addFilter({ column: 0, operator: "range", min: 5000 });
+    const filter = source.requests.at(-1);
+    assert.equal(element.getAttribute("aria-busy"), "true");
+    assert.equal(body.inert, true);
+    etch.updateSync(component);
+    assert.equal(element.querySelector(".explorer-active-filters"), null);
+    assert.equal(store.activeGrid, grid);
+    const indicator = element.querySelector(".explorer-progress");
+    const animation = indicator
+      .getAnimations()
+      .find((a) => a.animationName === "lumine-loading-delay");
+    assert.ok(animation);
+    animation.pause();
+    for (const [time, opacity] of [
+      [199, 0],
+      [340, 1],
+    ]) {
+      animation.currentTime = time;
+      assert.equal(Number(getComputedStyle(indicator).opacity), opacity);
+      assert.deepEqual(body.getBoundingClientRect().toJSON(), before);
+    }
+
+    finish(filter, { ...payload(), row_count: 5000 });
+    await settle();
+    const firstPage = source.requests.at(-1);
+    assert.ok(firstPage.code.includes('\\"action\\":\\"page\\"'));
+    assert.equal(store.payload, incoming);
+    assert.equal(store.loading, true);
+    finish(firstPage, {
+      rows: Array.from({ length: 200 }, (_, i) => [5000 + i]),
+      index: Array.from({ length: 200 }, (_, i) => String(i + 5000)),
+      navmeta: Array.from({ length: 200 }, () => ({})),
+    });
+    await settle();
+    await settle();
+    etch.updateSync(component);
+    await settle();
+    assert.equal(element.getAttribute("aria-busy"), "false");
+    assert.equal(body.inert, false);
+    assert.equal(indicator.getAnimations().length, 0);
+    assert.ok(element.querySelector(".explorer-active-filters"));
+    assert.equal(store.activeGrid, grid);
+    assert.equal(grid.rowCount, 5000);
+    assert.deepEqual(grid.rowState(0).row, [5000]);
+    const count = source.requests.length;
+    oldSort("n", 0);
+    assert.equal(source.requests.length, count);
+  });
+
+  it("does not flash a loading message or let old actions target a new expression", async (t) => {
+    const source = kernel();
+    const panel = showPanel(t);
+    store.load(source, "old");
+    etch.updateSync(panel);
+    assert.doesNotMatch(panel.element.textContent, /Loading\.\.\./);
+    assert.equal(panel.element.getAttribute("aria-busy"), "true");
+    finish(source.requests[0], payload());
+    await settle();
+    etch.updateSync(panel);
+    const grid = store.activeGrid;
+    const refresh = panel.element.querySelector(".explorer-filter-form button:last-child");
+    store.loadExpression("new");
+    const replacement = source.requests.at(-1);
+    const count = source.requests.length;
+    refresh.click();
+    grid.options.onSort("n", 0);
+    store.addFilter({ column: 0, operator: "present" });
+    store.loadProfile();
+    await assert.rejects(store.request("search", { source: "n" }), { name: "AbortError" });
+    assert.equal(source.requests.length, count);
+    finish(replacement, { kind: "scalar", repr: "replacement" });
+    await settle();
+    etch.updateSync(panel);
+    assert.equal(panel.element.querySelector("pre").textContent, "replacement");
+    refresh.click();
+    assert.equal(store.loading, false);
+  });
+
+  it("uses complete rows from a small filtered result without reusing its chart sample as a page", async () => {
+    const source = await loadPage();
+    await addRangeFilter(9999);
+    finish(source.requests.at(-1), {
+      ...payload(),
+      sampled: false,
+      row_count: 1,
+      rows: [[9999]],
+      index: ["original"],
+      navmeta: [{ expandable: true, accessor: ".iloc[9999]" }],
+    });
+    await settle();
+    const count = source.requests.length;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const [row] = await store.fetchRows({ offset: 0, limit: 1 });
+      assert.deepEqual(row, [9999]);
+      assert.equal(row._explorer.index, "original");
+      assert.equal(row._explorer.navigation.accessor, ".iloc[9999]");
+    }
+    assert.equal(source.requests.length, count);
+    assert.equal(store.payload.rows[0]._explorer, undefined);
+  });
+
+  it("settles a current transport cancellation and retires the ambiguous filtered session", async () => {
+    const source = await loadPage();
+    store.loadProfile();
+    source.requests.at(-1).finish({ status: "cancelled" });
+    await settle();
+    assert.equal(store.profileLoading, false);
+    assert.match(store.profileError, /cancelled/);
+    await addRangeFilter(500);
+    source.requests.at(-1).finish({ status: "cancelled" });
+    await settle();
+    assert.equal(store.loading, false);
+    assert.match(store.error, /cancelled/);
+    assert.equal(store.payload, null);
+    assert.equal(store.session, null);
+  });
+
+  it("retains the previous profile while recomputing and retires its filter actions on error", async (t) => {
+    const source = await loadPage();
+    const component = new Explorer({ store });
+    t.after(() => component.destroy());
+    store.setViewMode("summary");
+    etch.updateSync(component);
+    assert.ok(component.element.querySelector(".explorer-grid-view:not(.is-hidden)"));
+    finish(source.requests.at(-1), {
+      column: 0,
+      label: "n",
+      total: 10000,
+      nulls: 0,
+      distinct: 1,
+      top: [{ value: 5, count: 10000 }],
+    });
+    await settle();
+    etch.updateSync(component);
+    const oldValue = component.element.querySelector(".explorer-profile-values button");
+    store.loadProfile();
+    etch.updateSync(component);
+    assert.equal(component.element.querySelector(".explorer-profile-values button"), oldValue);
+    const count = source.requests.length;
+    oldValue.click();
+    assert.equal(source.requests.length, count);
+    rejectQuery(source, "profile failed");
+    await settle();
+    etch.updateSync(component);
+    assert.match(component.element.textContent, /profile failed/);
+    assert.equal(component.element.getAttribute("aria-busy"), "false");
+    oldValue.click();
+    assert.equal(source.requests.length, count);
+  });
+
+  it("applies a breadcrumb restore to the destination grid only", async (t) => {
+    const source = kernel();
+    const root = {
+      kind: "list",
+      columns: ["n"],
+      rows: [[1], [2]],
+      navmeta: [{}, { expandable: true, accessor: "[1]" }],
+    };
+    store.load(source, "data");
+    finish(source.requests[0], root);
+    await settle();
+    const component = new Explorer({ store });
+    t.after(() => component.destroy());
+    store.activeGrid.moveActiveSelectionTo(1, 0);
+    store.drillInto(1, store.activeGrid.captureState());
+    etch.updateSync(component);
+    assert.equal(component.element.querySelector(".explorer-breadcrumb"), null);
+    store.drillInto(1);
+    assert.equal(store.currentExpression, "data[1]");
+    finish(source.requests.at(-1), { kind: "list", columns: ["n"], rows: [[9]] });
+    await settle();
+    etch.updateSync(component);
+    store.drillUp();
+    etch.updateSync(component);
+    assert.ok(store.pendingRestore);
+    assert.ok(component.element.querySelector(".explorer-breadcrumb"));
+    finish(source.requests.at(-1), root);
+    await settle();
+    etch.updateSync(component);
+    assert.equal(store.pendingRestore, null);
+    assert.deepEqual(store.activeGrid.activeCell(), { row: 1, column: 0 });
+  });
+
   it("adapts paging and row labels without mistaking the chart sample for the whole grid", async () => {
     const source = await loadPage();
     const grid = new ExplorerCanvasGrid({

@@ -12,6 +12,7 @@
 }
 
 .jupyter-explorer .explorer {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -20,6 +21,20 @@
   padding: 0;
   box-sizing: border-box;
   background: var(--base-background-color);
+
+  /* The core spinner supplies the delay and fade. Keep it out of the
+     wrapping toolbar so it never changes the table's viewport. */
+  .explorer-progress {
+    position: absolute;
+    inset-inline-end: 10px;
+    bottom: 8px;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  &:not([aria-busy="true"]) > .explorer-progress {
+    display: none;
+  }
 
   .explorer-controls {
     flex: 0 0 auto;
@@ -76,13 +91,6 @@
           text-overflow: ellipsis;
           white-space: nowrap;
           min-width: 0;
-        }
-
-        /* Reload/drill progress; the body keeps showing the current table. */
-        > .loading {
-          flex: 0 0 auto;
-          margin-left: auto;
-          align-self: center;
         }
       }
     }
