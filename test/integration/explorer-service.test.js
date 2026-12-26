@@ -39,11 +39,17 @@ function fakeProvider(kernel) {
   };
 }
 describe("jupyter.explorer", () => {
-  beforeEach(() => {
+  let kernel;
+  beforeEach(async () => {
     main = require("../../lib/main");
     explorerStore = require("../../lib/explorer-store").explorerStore;
+    main.activate();
+    await settle();
+    kernel = fakeKernel();
   });
-  afterEach(() => {
+  afterEach(async () => {
+    main.deactivate();
+    await settle();
     explorerStore.reset();
     for (const item of lumine.workspace.getPaneItems()) {
       if (item.getURI?.() === main.EXPLORER_URI) {
@@ -52,20 +58,12 @@ describe("jupyter.explorer", () => {
     }
   });
   it("shows what a consumer hands over", async () => {
-    main.activate();
-    await settle();
-    const kernel = fakeKernel();
     const item = await main.provideExplorer().explore(kernel, "df.head()");
     assert.equal(explorerStore.kernel, kernel);
     assert.equal(explorerStore.expression, "df.head()");
     assert.equal(item.getURI(), main.EXPLORER_URI);
-    main.deactivate();
-    await settle();
   });
   it("open picks up the cursor context the old command used to", async () => {
-    main.activate();
-    await settle();
-    const kernel = fakeKernel();
     main.consumeJupyterKernel(fakeProvider(kernel));
     main.consumeJupyterContext({
       getFocusedEditor: () => null,
@@ -75,34 +73,19 @@ describe("jupyter.explorer", () => {
     await lumine.commands.dispatch(lumine.views.getView(lumine.workspace), "jupyter-explorer:open");
     assert.equal(explorerStore.kernel, kernel);
     assert.equal(explorerStore.expression, "df.head()");
-    main.deactivate();
-    await settle();
   });
   it("open with no expression still binds the kernel, so the editor works", async () => {
-    main.activate();
-    await settle();
-    const kernel = fakeKernel();
     main.consumeJupyterKernel(fakeProvider(kernel));
     await settle();
     await lumine.commands.dispatch(lumine.views.getView(lumine.workspace), "jupyter-explorer:open");
     assert.equal(explorerStore.kernel, kernel);
     assert.equal(explorerStore.expression, "");
-    main.deactivate();
-    await settle();
   });
   it("reports the kernel it is showing to whoever asks the pane item", async () => {
-    main.activate();
-    await settle();
-    const kernel = fakeKernel();
     const item = await main.provideExplorer().explore(kernel, "df");
     assert.equal(item.getJupyterKernel(), kernel);
-    main.deactivate();
-    await settle();
   });
   it("empties itself when the kernel it was showing goes away", async () => {
-    main.activate();
-    await settle();
-    const kernel = fakeKernel();
     const provider = fakeProvider(kernel);
     main.consumeJupyterKernel(provider);
     await settle();
@@ -111,13 +94,9 @@ describe("jupyter.explorer", () => {
     provider.removed[0](kernel);
     await settle();
     assert.equal(explorerStore.kernel, null);
-    main.deactivate();
-    await settle();
   });
   it("refuses a kernel that is not Python rather than running code on it", async (t) => {
-    main.activate();
-    await settle();
-    const kernel = fakeKernel("julia");
+    kernel = fakeKernel("julia");
     const editor = lumine.workspace.buildTextEditor();
     globalThis.attachToDOM(editor.element);
     main.consumeJupyterKernel(fakeProvider(kernel));
@@ -129,7 +108,5 @@ describe("jupyter.explorer", () => {
     assert.equal(lumine.notifications.addWarning.mock.callCount(), 0);
     assert.deepEqual(kernel.executed, []);
     editor.destroy();
-    main.deactivate();
-    await settle();
   });
 });

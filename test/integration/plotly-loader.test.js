@@ -33,10 +33,7 @@ describe("plots awaiting their runtime", () => {
     t.mock.method(
       loader,
       "loadPlotly",
-      (
-        (value) => () =>
-          value
-      )(new Promise((resolve) => (finishImport = resolve))),
+      globalThis.mockResult.value(new Promise((resolve) => (finishImport = resolve))),
     );
     plot = new ResponsivePlot({ figure: figure(1) });
     plot.refs.container.on = t.mock.fn();
@@ -78,10 +75,10 @@ describe("plots awaiting their runtime", () => {
 
   it("contains import errors and retries with the next requested figure", async () => {
     loader.loadPlotly.mock.mockImplementation(
-      (
-        (values) => () =>
-          values.shift()
-      )([Promise.reject(new Error("runtime unavailable")), Promise.resolve(runtime)]),
+      globalThis.mockResult.sequence([
+        Promise.reject(new Error("runtime unavailable")),
+        Promise.resolve(runtime),
+      ]),
     );
     await plot.draw("newPlot", theme);
     assert.equal(plot.error.message, "runtime unavailable");

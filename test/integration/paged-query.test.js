@@ -26,16 +26,16 @@ function findPython() {
 }
 const python = findPython();
 
-function requireModule(module) {
-  try {
-    execFileSync(python, ["-c", `import ${module}`], {
-      windowsHide: true,
-      timeout: 10000,
-    });
-    return true;
-  } catch {
-    return false;
+// Probe availability once. Broken imports in an installed module must fail the test.
+const availableModules = new Map();
+function hasPythonModule(module) {
+  if (!availableModules.has(module)) {
+    const found = runPython(
+      `import importlib.util\nprint(importlib.util.find_spec("${module}") is not None)`,
+    );
+    availableModules.set(module, found.trim() === "True");
   }
+  return availableModules.get(module);
 }
 function evaluate(setup, body) {
   const code = `${backendCode()}\n${setup}\nimport json\n${body}\n`;
@@ -73,7 +73,7 @@ if (python)
       assert.equal(lines[2], 1);
     });
     it("sorts all dataframe rows and keeps duplicate column positions and original drill targets", async (t) => {
-      if (!requireModule("pandas"))
+      if (!hasPythonModule("pandas"))
         return t.skip("pandas is not installed in the selected Python interpreter");
       const result = evaluate(
         "import pandas as pd\ndata = pd.DataFrame([[i, 3000-i] for i in range(3000)], columns=['value','value'])\n_jupyter_explorer_open('test', data, 'data')",
@@ -89,7 +89,7 @@ if (python)
       assert.equal(result.page.navmeta[0].accessor, ".iloc[2999]");
     });
     it("combines full-data filters and computes exact null, distinct and histogram counts", async (t) => {
-      if (!requireModule("pandas"))
+      if (!hasPythonModule("pandas"))
         return t.skip("pandas is not installed in the selected Python interpreter");
       const result = evaluate(
         "import pandas as pd\ndata = pd.DataFrame({'n': range(5000), 'label': ['even' if i%2 == 0 else 'odd' for i in range(5000)], 'optional': [None if i%4 == 0 else i for i in range(5000)]})\n_jupyter_explorer_open('test', data, 'data')",
@@ -107,7 +107,7 @@ if (python)
       );
     });
     it("pages NumPy arrays and searches rows outside the chart sample", async (t) => {
-      if (!requireModule("numpy"))
+      if (!hasPythonModule("numpy"))
         return t.skip("numpy is not installed in the selected Python interpreter");
       const result = evaluate(
         "import numpy as np\ndata = np.arange(16000).reshape(8000,2)\n_jupyter_explorer_open('test', data, 'data')",
@@ -155,7 +155,7 @@ if (python)
       assert.equal(result.released, true);
     });
     it("drops dataframe references across repeated drill-sized sessions", async (t) => {
-      if (!requireModule("pandas"))
+      if (!hasPythonModule("pandas"))
         return t.skip("pandas is not installed in the selected Python interpreter");
       const result = evaluate(
         "import pandas as pd, weakref, gc\nrefs = []",
@@ -172,7 +172,7 @@ if (python)
       assert.deepEqual(result, { size: 16, recent: true, old: false });
     });
     it("opens Parquet, Feather, Arrow IPC files and streams without editor-side decoding", async (t) => {
-      if (!requireModule("pyarrow"))
+      if (!hasPythonModule("pyarrow"))
         return t.skip("pyarrow is not installed in the selected Python interpreter");
       const setup = `import pyarrow as pa, pyarrow.parquet as pq, pyarrow.feather as feather, tempfile, os\nfolder = tempfile.TemporaryDirectory()\ndata = pa.table({'n': list(range(2500)), 'tag': ['x']*2500})\npq.write_table(data, os.path.join(folder.name, 'data.parquet'))\nfeather.write_feather(data, os.path.join(folder.name, 'data.feather'))\nwith pa.OSFile(os.path.join(folder.name,'data.arrow'),'wb') as sink:\n    with pa.ipc.new_file(sink, data.schema) as writer:\n        writer.write_table(data)\nwith pa.OSFile(os.path.join(folder.name,'data.ipc'),'wb') as sink:\n    with pa.ipc.new_stream(sink, data.schema) as writer:\n        writer.write_table(data)\n`;
       const source = ["parquet", "feather", "arrow", "ipc"]
@@ -188,6 +188,7 @@ if (python)
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line));
+      assert.equal(lines.length, 8);
       for (let index = 0; index < lines.length; index += 2) {
         assert.equal(lines[index].kind, "arrow");
         assert.equal(lines[index].row_count, 2500);
@@ -245,12 +246,31 @@ describe("paged explorer lifecycle", () => {
   afterEach(() => {
     store.reset();
   });
-  it("adapts paging and row labels without mistaking the chart sample for the whole grid", async () => {
+
+  async function loadPage(overrides) {
     const source = kernel();
     store.load(source, "data");
     await settle();
-    finish(source.requests[0], payload());
+    finish(source.requests[0], { ...payload(), ...overrides });
     await settle();
+    return source;
+  }
+
+  function addRangeFilter(min) {
+    store.addFilter({ column: 0, operator: "range", min });
+    return settle();
+  }
+
+  function rejectQuery(source, message) {
+    source.requests.at(-1).receive({ output_type: "error", ename: "ValueError", evalue: message });
+  }
+
+  function finishSearch(request) {
+    finish(request, { matches: [{ row: 9200, column: 0 }], total: 1, limited: false });
+  }
+
+  it("adapts paging and row labels without mistaking the chart sample for the whole grid", async () => {
+    const source = await loadPage();
     const grid = new ExplorerCanvasGrid({
       payload: store.payload,
       fetchRows: store.fetchRows,
@@ -287,24 +307,10 @@ describe("paged explorer lifecycle", () => {
     }
   });
   it("ignores obsolete filter replies and releases the old kernel session", async () => {
-    const source = kernel();
-    store.load(source, "data");
-    await settle();
-    finish(source.requests[0], payload());
-    await settle();
-    store.addFilter({
-      column: 0,
-      operator: "range",
-      min: 100,
-    });
-    await settle();
+    const source = await loadPage();
+    await addRangeFilter(100);
     const old = source.requests.at(-1);
-    store.addFilter({
-      column: 0,
-      operator: "range",
-      min: 9000,
-    });
-    await settle();
+    await addRangeFilter(9000);
     const current = source.requests.at(-1);
     finish(current, {
       ...payload(),
@@ -326,22 +332,9 @@ describe("paged explorer lifecycle", () => {
     assert.ok(source.requests.at(-1).code.includes('\\"action\\":\\"close\\"'));
   });
   it("does not apply an already-rejected filter error after a new expression starts loading", async () => {
-    const source = kernel();
-    store.load(source, "data");
-    await settle();
-    finish(source.requests[0], payload());
-    await settle();
-    store.addFilter({
-      column: 0,
-      operator: "range",
-      min: 100,
-    });
-    await settle();
-    source.requests.at(-1).receive({
-      output_type: "error",
-      ename: "ValueError",
-      evalue: "old filter",
-    });
+    const source = await loadPage();
+    await addRangeFilter(100);
+    rejectQuery(source, "old filter");
     // The transport promise has rejected, but its catch has not run yet.
     await settle();
     store.load(source, "newData");
@@ -359,22 +352,9 @@ describe("paged explorer lifecycle", () => {
     assert.equal(store.error, null);
   });
   it("does not apply a filter rejection when context changes after the request gate", async () => {
-    const source = kernel();
-    store.load(source, "data");
-    await settle();
-    finish(source.requests[0], payload());
-    await settle();
-    store.addFilter({
-      column: 0,
-      operator: "range",
-      min: 100,
-    });
-    await settle();
-    source.requests.at(-1).receive({
-      output_type: "error",
-      ename: "ValueError",
-      evalue: "old filter",
-    });
+    const source = await loadPage();
+    await addRangeFilter(100);
+    rejectQuery(source, "old filter");
     await settle();
     await Promise.resolve();
     store.load(source, "newData");
@@ -384,21 +364,10 @@ describe("paged explorer lifecycle", () => {
     assert.equal(store.error, null);
   });
   it("does not apply an already-rejected profile error after changing the profile column", async () => {
-    const source = kernel();
-    store.load(source, "data");
-    await settle();
-    finish(source.requests[0], {
-      ...payload(),
-      columns: ["n", "m"],
-    });
-    await settle();
+    const source = await loadPage({ columns: ["n", "m"] });
     store.loadProfile();
     await settle();
-    source.requests.at(-1).receive({
-      output_type: "error",
-      ename: "ValueError",
-      evalue: "old profile",
-    });
+    rejectQuery(source, "old profile");
     await settle();
     store.setProfileColumn(1);
     await settle();
@@ -419,14 +388,7 @@ describe("paged explorer lifecycle", () => {
     assert.equal(store.profileError, null);
   });
   it("does not apply an already-resolved profile after changing the profile column", async () => {
-    const source = kernel();
-    store.load(source, "data");
-    await settle();
-    finish(source.requests[0], {
-      ...payload(),
-      columns: ["n", "m"],
-    });
-    await settle();
+    const source = await loadPage({ columns: ["n", "m"] });
     store.loadProfile();
     await settle();
     finish(source.requests.at(-1), {
@@ -446,33 +408,16 @@ describe("paged explorer lifecycle", () => {
     assert.equal(store.profileLoading, false);
   });
   it("still reports a current filter failure", async () => {
-    const source = kernel();
-    store.load(source, "data");
-    await settle();
-    finish(source.requests[0], payload());
-    await settle();
-    store.addFilter({
-      column: 0,
-      operator: "range",
-      min: 100,
-    });
-    await settle();
-    source.requests.at(-1).receive({
-      output_type: "error",
-      ename: "ValueError",
-      evalue: "current filter",
-    });
+    const source = await loadPage();
+    await addRangeFilter(100);
+    rejectQuery(source, "current filter");
     await settle();
     await flushQueries();
     assert.equal(store.error, "ValueError: current filter");
     assert.equal(store.loading, false);
   });
   it("searches the kernel and drives grid navigation to matches beyond the sample", async (t) => {
-    const source = kernel();
-    store.load(source, "data");
-    await settle();
-    finish(source.requests[0], payload());
-    await settle();
+    const source = await loadPage();
     const search = new ExplorerSearchAdapter(store);
     const reveal = t.mock.fn();
     store.activeGrid = {
@@ -483,16 +428,7 @@ describe("paged explorer lifecycle", () => {
       getFindPatternRegex: () => /^9200$/,
     });
     await settle();
-    finish(source.requests.at(-1), {
-      matches: [
-        {
-          row: 9200,
-          column: 0,
-        },
-      ],
-      total: 1,
-      limited: false,
-    });
+    finishSearch(source.requests.at(-1));
     await settle();
     await Promise.resolve();
     await Promise.resolve();
@@ -507,11 +443,7 @@ describe("paged explorer lifecycle", () => {
     await settle();
   });
   it("does not restore obsolete search matches after clearing the find field", async () => {
-    const source = kernel();
-    store.load(source, "data");
-    await settle();
-    finish(source.requests[0], payload());
-    await settle();
+    const source = await loadPage();
     const search = new ExplorerSearchAdapter(store);
     search.search({
       findPattern: "9200",
@@ -523,16 +455,7 @@ describe("paged explorer lifecycle", () => {
       findPattern: "",
     });
     await settle();
-    finish(previous, {
-      matches: [
-        {
-          row: 9200,
-          column: 0,
-        },
-      ],
-      total: 1,
-      limited: false,
-    });
+    finishSearch(previous);
     await settle();
     await Promise.resolve();
     await Promise.resolve();
@@ -541,11 +464,7 @@ describe("paged explorer lifecycle", () => {
     await settle();
   });
   it("coalesces pending searches and accumulates slices from the newest pattern", async () => {
-    const source = kernel();
-    store.load(source, "data");
-    await settle();
-    finish(source.requests[0], payload());
-    await settle();
+    const source = await loadPage();
     const search = store.getSearchAdapter();
     for (const findPattern of ["old", "intermediate", "latest"]) {
       search.search({ findPattern, getFindPatternRegex: () => new RegExp(findPattern) });

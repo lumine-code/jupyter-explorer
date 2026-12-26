@@ -65,10 +65,7 @@ describe("explorer passive kernel availability", () => {
     const dialog = t.mock.method(
       extra,
       "showOpenDialog",
-      (
-        (value) => () =>
-          Promise.resolve(value)
-      )({ filePaths: [] }),
+      globalThis.mockResult.resolve({ filePaths: [] }),
     );
     try {
       assert.equal(

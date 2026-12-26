@@ -16,18 +16,8 @@ describe("explorer plot lifetime", () => {
     t.mock.method(ResponsivePlot.prototype, "didMount", () => {});
     runtime = {
       Icons: { camera: {} },
-      newPlot: t.mock.fn(
-        (
-          (value) => () =>
-            value
-        )(Promise.resolve()),
-      ),
-      react: t.mock.fn(
-        (
-          (value) => () =>
-            value
-        )(Promise.resolve()),
-      ),
+      newPlot: t.mock.fn(globalThis.mockResult.value(Promise.resolve())),
+      react: t.mock.fn(globalThis.mockResult.value(Promise.resolve())),
       purge: t.mock.fn(),
     };
     plot = new ResponsivePlot({ figure: figure() });
@@ -41,10 +31,7 @@ describe("explorer plot lifetime", () => {
     const root = plot.element;
     const anchor = plot.refs.container;
     runtime.newPlot.mock.mockImplementation(
-      (
-        (value) => () =>
-          value
-      )(Promise.reject(new Error("cannot create canvas"))),
+      globalThis.mockResult.value(Promise.reject(new Error("cannot create canvas"))),
     );
     await plot.draw("newPlot", theme);
     etch.updateSync(plot);
@@ -58,10 +45,7 @@ describe("explorer plot lifetime", () => {
   it("serializes initialization and skips superseded draws that have not started", async () => {
     let finishFirst;
     runtime.newPlot.mock.mockImplementation(
-      (
-        (value) => () =>
-          value
-      )(new Promise((resolve) => (finishFirst = resolve))),
+      globalThis.mockResult.value(new Promise((resolve) => (finishFirst = resolve))),
     );
     const first = plot.draw("newPlot", theme);
     await Promise.resolve();
@@ -82,10 +66,7 @@ describe("explorer plot lifetime", () => {
     let finish;
     const container = plot.refs.container;
     runtime.newPlot.mock.mockImplementation(
-      (
-        (value) => () =>
-          value
-      )(new Promise((resolve) => (finish = resolve))),
+      globalThis.mockResult.value(new Promise((resolve) => (finish = resolve))),
     );
     const pending = plot.draw("newPlot", theme);
     await Promise.resolve();

@@ -304,10 +304,7 @@ describe("explorer provider ownership", () => {
       const showDialog = t.mock.method(
         window,
         "showOpenDialog",
-        (
-          (value) => () =>
-            value
-        )(dialog.promise),
+        globalThis.mockResult.value(dialog.promise),
       );
       await settle();
       const opening = lumine.commands.dispatch(target, "jupyter-explorer:open-data-file");
@@ -357,10 +354,7 @@ describe("explorer provider ownership", () => {
       const showDialog = t.mock.method(
         window,
         "showOpenDialog",
-        (
-          (value) => () =>
-            value
-        )(dialog.promise),
+        globalThis.mockResult.value(dialog.promise),
       );
       await settle();
       const opening = lumine.commands.dispatch(target, "jupyter-explorer:open-data-file");
@@ -393,10 +387,7 @@ describe("explorer provider ownership", () => {
     t.mock.method(
       lumine.window,
       "showOpenDialog",
-      (
-        (value) => () =>
-          value
-      )(
+      globalThis.mockResult.value(
         new Promise((resolve) => {
           finish = resolve;
         }),
