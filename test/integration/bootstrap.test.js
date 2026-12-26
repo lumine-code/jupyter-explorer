@@ -1,3 +1,5 @@
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 
 describe("Explorer bootstrap ownership", () => {
@@ -18,7 +20,7 @@ global.lumine = {
   packages: {},
   workspace: { addOpener: subscribe, getPaneItems: () => [] },
 };
-const main = require(${JSON.stringify(require.resolve("../lib/main"))});
+const main = require(${JSON.stringify(require.resolve("../../lib/main"))});
 main.activate();
 const kernel = main.consumeJupyterKernel({ onDidRemoveKernel: subscribe, onDidChangeKernelState: subscribe });
 const context = main.consumeJupyterContext({});
@@ -27,11 +29,11 @@ main.provideExplorer();
 const search = main.provideSearchAdapter();
 assert.equal(search.handlesItem({}), false);
 kernel.dispose(); context.dispose(); watch.dispose(); main.deactivate();
-for (const filename of ${JSON.stringify(["explorer-store", "explorer-search", "kernel-query"].map((name) => require.resolve("../lib/" + name)))}) {
+for (const filename of ${JSON.stringify([require.resolve("../../lib/explorer-store"), require.resolve("../../lib/explorer-search"), require.resolve("../../lib/kernel-query")])}) {
   assert.equal(require.cache[filename], undefined, filename + " loaded without an explorer operation");
 }
 main.activate();
-const { explorerStore } = require(${JSON.stringify(require.resolve("../lib/explorer-store"))});
+const { explorerStore } = require(${JSON.stringify(require.resolve("../../lib/explorer-store"))});
 assert.equal(main.provideSearchAdapter().getAdapterForItem({ getURI: () => main.EXPLORER_URI }), explorerStore.getSearchAdapter());
 main.deactivate();
 `;
@@ -41,8 +43,6 @@ main.deactivate();
       timeout: 15000,
       windowsHide: true,
     });
-    expect(result.status)
-      .withContext(result.stderr || result.error?.message)
-      .toBe(0);
+    assert.ok(result.status === 0, result.stderr || result.error?.message);
   });
 });

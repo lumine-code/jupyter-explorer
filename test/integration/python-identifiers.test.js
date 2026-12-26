@@ -1,5 +1,7 @@
-const { recordRequest, settle } = require("./request-fixture");
-const { explorerStore, buildSerializerCode } = require("../lib/explorer-store");
+const { describe, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { recordRequest, settle } = require("../helpers/request-fixture");
+const { explorerStore, buildSerializerCode } = require("../../lib/explorer-store");
 
 // This panel drives a Python kernel by generating helper code around the user's
 // expression. Every package rename ran a blanket sed that reached inside those
@@ -29,11 +31,11 @@ function expectValidPythonIdentifiers(code) {
 
   // Guard the guard: a builder that stopped emitting a def would otherwise
   // pass every assertion below by having nothing to check.
-  expect(defs.length).toBeGreaterThan(0);
-  expect(helpers.length).toBeGreaterThan(0);
+  assert.ok(defs.length > 0);
+  assert.ok(helpers.length > 0);
   for (const name of [...defs, ...dels, ...helpers]) {
-    expect(name).toMatch(IDENTIFIER);
-    expect(name).not.toContain("-");
+    assert.match(name, new RegExp(IDENTIFIER));
+    assert.ok(!name.includes("-"));
   }
 }
 
@@ -70,9 +72,9 @@ describe("generated Python helper code", () => {
     const captured = [];
     explorerStore.load(recordingKernel(captured), "df");
     await settle();
-    expect(captured.length).toBe(1);
+    assert.equal(captured.length, 1);
     expectValidPythonIdentifiers(captured[0].code);
     await settle();
-    expect(captured[0].code).toContain("def _jupyter_explorer():");
+    assert.ok(captured[0].code.includes("def _jupyter_explorer():"));
   });
 });

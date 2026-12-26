@@ -1,14 +1,16 @@
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
 const { Disposable } = require("lumine");
 describe("explorer passive kernel availability", () => {
-  it("reads the saved target through the passive kernel port without loading an explorer", () => {
-    const main = require("../lib/main");
+  it("reads the saved target through the passive kernel port without loading an explorer", (t) => {
+    const main = require("../../lib/main");
     main.initialize();
     main.activate();
     const editor = lumine.workspace.buildTextEditor();
-    const lookup = jasmine.createSpy("runtime lookup");
+    const lookup = t.mock.fn();
     let state = null;
-    const peek = jasmine.createSpy("cached lookup").and.callFake(() => state);
-    const changed = spyOn(lumine.commands, "invalidateAvailability").and.callThrough();
+    const peek = t.mock.fn(() => state);
+    const changed = t.mock.method(lumine.commands, "invalidateAvailability");
     let notify;
     const kernel = main.consumeJupyterKernel({
       peekKernelState: peek,
@@ -22,18 +24,18 @@ describe("explorer passive kernel availability", () => {
     const context = main.consumeJupyterContext({ getExpressionAtCursor: lookup });
     const available = () => lumine.commands.canDispatch(editor.element, "jupyter-explorer:explore");
     try {
-      expect(available()).toBe(false);
+      assert.equal(available(), false);
       state = { language: "python", connectionState: "ready" };
-      expect(available()).toBe(true);
-      expect(peek.calls.mostRecent().args[0].editor).toBe(editor);
-      expect(lookup).not.toHaveBeenCalled();
+      assert.equal(available(), true);
+      assert.equal(peek.mock.calls.at(-1).arguments[0].editor, editor);
+      assert.equal(lookup.mock.callCount(), 0);
       notify();
-      expect(changed).toHaveBeenCalled();
+      assert.ok(changed.mock.callCount() > 0);
       state = { language: "python", connectionState: "unresponsive" };
-      expect(available()).toBe(false);
+      assert.equal(available(), false);
       state = { language: "julia" };
-      expect(available()).toBe(false);
-      expect(main.provideSearchAdapter().canReplaceItem({})).toBe(false);
+      assert.equal(available(), false);
+      assert.equal(main.provideSearchAdapter().canReplaceItem({}), false);
     } finally {
       context.dispose();
       kernel.dispose();
@@ -41,9 +43,9 @@ describe("explorer passive kernel availability", () => {
       main.deactivate();
     }
   });
-  it("opens a data-file dialog for the saved window's kernel, without borrowing the main document", async () => {
-    jasmine.attachToDOM(lumine.workspace.getElement());
-    const main = require("../lib/main");
+  it("opens a data-file dialog for the saved window's kernel, without borrowing the main document", async (t) => {
+    globalThis.attachToDOM(lumine.workspace.getElement());
+    const main = require("../../lib/main");
     main.initialize();
     main.activate();
     const first = await lumine.workspace.open();
@@ -51,31 +53,41 @@ describe("explorer passive kernel availability", () => {
     const second = lumine.workspace.buildTextEditor();
     extra.getEditorContainer().getActivePane().activateItem(second, { activatePane: true });
     const targetKernel = { language: "python" };
-    const lookup = jasmine.createSpy("target kernel").and.returnValue(targetKernel);
-    const peek = jasmine
-      .createSpy("cached target kernel")
-      .and.callFake(({ item }) =>
-        item === second ? { language: "python", connectionState: "ready" } : null,
-      );
+    const lookup = t.mock.fn(() => targetKernel);
+    const peek = t.mock.fn(({ item }) =>
+      item === second ? { language: "python", connectionState: "ready" } : null,
+    );
     const lease = main.consumeJupyterKernel({
       peekKernelState: peek,
       getKernelForItem: lookup,
       onDidRemoveKernel: () => new Disposable(),
     });
-    const dialog = spyOn(extra, "showOpenDialog").and.resolveTo({ filePaths: [] });
+    const dialog = t.mock.method(
+      extra,
+      "showOpenDialog",
+      (
+        (value) => () =>
+          Promise.resolve(value)
+      )({ filePaths: [] }),
+    );
     try {
-      expect(
+      assert.equal(
         lumine.commands.canDispatch(second.getElement(), "jupyter-explorer:open-data-file"),
-      ).toBe(true);
-      expect(lookup).not.toHaveBeenCalled();
+        true,
+      );
+      assert.equal(lookup.mock.callCount(), 0);
       await lumine.commands.dispatch(second.getElement(), "jupyter-explorer:open-data-file");
-      expect(lookup).toHaveBeenCalledOnceWith(second);
-      expect(dialog).toHaveBeenCalledTimes(1);
+      assert.deepEqual(
+        lookup.mock.calls.map((call) => call.arguments),
+        [[second]],
+      );
+      assert.equal(dialog.mock.callCount(), 1);
       second.destroy();
-      expect(
+      assert.equal(
         lumine.commands.canDispatch(extra.getElement(), "jupyter-explorer:open-data-file"),
-      ).toBe(false);
-      expect(first.isDestroyed()).toBe(false);
+        false,
+      );
+      assert.equal(first.isDestroyed(), false);
     } finally {
       lease.dispose();
       first.destroy();

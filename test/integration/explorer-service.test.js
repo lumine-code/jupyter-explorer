@@ -1,4 +1,6 @@
-const { recordRequest, settle } = require("./request-fixture");
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { recordRequest, settle } = require("../helpers/request-fixture");
 let main;
 let explorerStore;
 
@@ -38,8 +40,8 @@ function fakeProvider(kernel) {
 }
 describe("jupyter.explorer", () => {
   beforeEach(() => {
-    main = require("../lib/main");
-    explorerStore = require("../lib/explorer-store").explorerStore;
+    main = require("../../lib/main");
+    explorerStore = require("../../lib/explorer-store").explorerStore;
   });
   afterEach(() => {
     explorerStore.reset();
@@ -54,9 +56,9 @@ describe("jupyter.explorer", () => {
     await settle();
     const kernel = fakeKernel();
     const item = await main.provideExplorer().explore(kernel, "df.head()");
-    expect(explorerStore.kernel).toBe(kernel);
-    expect(explorerStore.expression).toBe("df.head()");
-    expect(item.getURI()).toBe(main.EXPLORER_URI);
+    assert.equal(explorerStore.kernel, kernel);
+    assert.equal(explorerStore.expression, "df.head()");
+    assert.equal(item.getURI(), main.EXPLORER_URI);
     main.deactivate();
     await settle();
   });
@@ -71,8 +73,8 @@ describe("jupyter.explorer", () => {
     });
     await settle();
     await lumine.commands.dispatch(lumine.views.getView(lumine.workspace), "jupyter-explorer:open");
-    expect(explorerStore.kernel).toBe(kernel);
-    expect(explorerStore.expression).toBe("df.head()");
+    assert.equal(explorerStore.kernel, kernel);
+    assert.equal(explorerStore.expression, "df.head()");
     main.deactivate();
     await settle();
   });
@@ -83,8 +85,8 @@ describe("jupyter.explorer", () => {
     main.consumeJupyterKernel(fakeProvider(kernel));
     await settle();
     await lumine.commands.dispatch(lumine.views.getView(lumine.workspace), "jupyter-explorer:open");
-    expect(explorerStore.kernel).toBe(kernel);
-    expect(explorerStore.expression).toBe("");
+    assert.equal(explorerStore.kernel, kernel);
+    assert.equal(explorerStore.expression, "");
     main.deactivate();
     await settle();
   });
@@ -93,7 +95,7 @@ describe("jupyter.explorer", () => {
     await settle();
     const kernel = fakeKernel();
     const item = await main.provideExplorer().explore(kernel, "df");
-    expect(item.getJupyterKernel()).toBe(kernel);
+    assert.equal(item.getJupyterKernel(), kernel);
     main.deactivate();
     await settle();
   });
@@ -105,27 +107,27 @@ describe("jupyter.explorer", () => {
     main.consumeJupyterKernel(provider);
     await settle();
     await main.provideExplorer().explore(kernel, "df");
-    expect(explorerStore.kernel).toBe(kernel);
+    assert.equal(explorerStore.kernel, kernel);
     provider.removed[0](kernel);
     await settle();
-    expect(explorerStore.kernel).toBe(null);
+    assert.equal(explorerStore.kernel, null);
     main.deactivate();
     await settle();
   });
-  it("refuses a kernel that is not Python rather than running code on it", async () => {
+  it("refuses a kernel that is not Python rather than running code on it", async (t) => {
     main.activate();
     await settle();
     const kernel = fakeKernel("julia");
     const editor = lumine.workspace.buildTextEditor();
-    jasmine.attachToDOM(editor.element);
+    globalThis.attachToDOM(editor.element);
     main.consumeJupyterKernel(fakeProvider(kernel));
     await settle();
-    spyOn(lumine.notifications, "addWarning");
+    t.mock.method(lumine.notifications, "addWarning", () => {});
     await settle();
     await lumine.commands.dispatch(editor.element, "jupyter-explorer:explore");
-    expect(lumine.commands.canDispatch(editor.element, "jupyter-explorer:explore")).toBe(false);
-    expect(lumine.notifications.addWarning).not.toHaveBeenCalled();
-    expect(kernel.executed).toEqual([]);
+    assert.equal(lumine.commands.canDispatch(editor.element, "jupyter-explorer:explore"), false);
+    assert.equal(lumine.notifications.addWarning.mock.callCount(), 0);
+    assert.deepEqual(kernel.executed, []);
     editor.destroy();
     main.deactivate();
     await settle();

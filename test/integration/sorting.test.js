@@ -1,7 +1,9 @@
-const { recordRequest, settle } = require("./request-fixture");
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { recordRequest, settle } = require("../helpers/request-fixture");
 const etch = require("@lumine-code/etch");
-const Explorer = require("../lib/explorer");
-const { ExplorerStore } = require("../lib/explorer-store");
+const Explorer = require("../../lib/explorer");
+const { ExplorerStore } = require("../../lib/explorer-store");
 describe("explorer grid sorting", () => {
   it("sorts and clears loaded rows while keeping labels, search, and drill targets aligned", async () => {
     const requests = [];
@@ -37,19 +39,19 @@ describe("explorer grid sorting", () => {
     });
     try {
       const grid = store.activeGrid;
-      expect(grid.requestSort(0, "ascending", "command")).toBe(true);
+      assert.equal(grid.requestSort(0, "ascending", "command"), true);
       etch.updateSync(component);
       await settle();
-      expect(grid.windowRows).toEqual([[1], [2], [3], [null]]);
-      expect(store.payload.index).toEqual(["first", "second", "third", "missing"]);
-      expect(grid.columns[0].sortDirection).toBe(1);
+      assert.deepEqual(grid.windowRows, [[1], [2], [3], [null]]);
+      assert.deepEqual(store.payload.index, ["first", "second", "third", "missing"]);
+      assert.equal(grid.columns[0].sortDirection, 1);
       const search = store.getSearchAdapter();
       search.search({
         findPattern: "1",
         getFindPatternRegex: () => /^1$/,
       });
       await settle();
-      expect(search.matches).toEqual([
+      assert.deepEqual(search.matches, [
         {
           row: 0,
           column: 0,
@@ -59,8 +61,8 @@ describe("explorer grid sorting", () => {
       await settle();
       etch.updateSync(component);
       await settle();
-      expect(grid.windowRows).toEqual([[3], [2], [1], [null]]);
-      expect(search.matches).toEqual([
+      assert.deepEqual(grid.windowRows, [[3], [2], [1], [null]]);
+      assert.deepEqual(search.matches, [
         {
           row: 2,
           column: 0,
@@ -70,7 +72,7 @@ describe("explorer grid sorting", () => {
       await settle();
       etch.updateSync(component);
       await settle();
-      expect(grid.windowRows).toEqual([[3], [1], [2], [null]]);
+      assert.deepEqual(grid.windowRows, [[3], [1], [2], [null]]);
       grid.requestSort(0, "ascending", "command");
       await settle();
       etch.updateSync(component);
@@ -79,8 +81,8 @@ describe("explorer grid sorting", () => {
         windowRow: 0,
       });
       await settle();
-      expect(store.currentExpression).toBe("rows[1]");
-      expect(requests.at(-1)).toContain('"rows[1]"');
+      assert.equal(store.currentExpression, "rows[1]");
+      assert.ok(requests.at(-1).includes('"rows[1]"'));
     } finally {
       component.destroy();
       await settle();

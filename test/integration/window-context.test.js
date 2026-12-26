@@ -1,8 +1,9 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Explorer presentations across native windows", () => {
   let item;
   beforeEach(async () => {
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     require("@lumine-code/etch").setScheduler(lumine.views);
     await lumine.packages.activatePackage("jupyter-explorer");
   });
@@ -17,15 +18,16 @@ describe("Explorer presentations across native windows", () => {
   it("does not consume the explore shortcut outside an editor", async () => {
     const command = "jupyter-explorer:explore";
     const editor = await lumine.workspace.open();
-    expect(
+    assert.deepEqual(
       lumine.keymaps.findKeyBindings({ target: lumine.workspace.getElement(), command }),
-    ).toEqual([]);
-    expect(lumine.keymaps.findKeyBindings({ target: editor.element, command }).length).toBe(1);
-    expect(lumine.commands.canDispatch(editor.element, command)).toBe(false);
+      [],
+    );
+    assert.equal(lumine.keymaps.findKeyBindings({ target: editor.element, command }).length, 1);
+    assert.equal(lumine.commands.canDispatch(editor.element, command), false);
     editor.destroy();
   });
-  it("retains a real Plotly chart, its zoom and native pointer context through detach and attach", async () => {
-    const { ResponsivePlot } = require("../lib/explorer");
+  it("retains a real Plotly chart, its zoom and native pointer context through detach and attach", async (t) => {
+    const { ResponsivePlot } = require("../../lib/explorer");
     const plot = new ResponsivePlot({
       figure: { data: [{ x: [1, 2], y: [3, 4], type: "scatter" }], layout: {} },
       is3D: false,
@@ -41,16 +43,16 @@ describe("Explorer presentations across native windows", () => {
     await workspace.open(item);
     plot.refs.container.style.cssText = "width:500px;height:350px";
     await plot.tryDraw();
-    expect(plot.error).toBeNull();
+    assert.equal(plot.error, null);
     await globalThis.conditionPromise(() => plot._drawn);
     const gd = plot.refs.container;
     await plot.Plotly.relayout(gd, { "xaxis.range": [1.1, 1.6] });
     const extra = await workspace.detachItem(item);
-    expect(plot.refs.container).toBe(gd);
-    expect(plot.document).toBe(extra.getDocument());
-    expect(gd.layout.xaxis.range).toEqual([1.1, 1.6]);
-    expect(gd.querySelector("svg.main-svg")).not.toBeNull();
-    const move = spyOn(plot, "handleMouseMove").and.callThrough();
+    assert.equal(plot.refs.container, gd);
+    assert.equal(plot.document, extra.getDocument());
+    assert.deepEqual(gd.layout.xaxis.range, [1.1, 1.6]);
+    assert.notEqual(gd.querySelector("svg.main-svg"), null);
+    const move = t.mock.method(plot, "handleMouseMove");
     plot.handleMouseDown({
       button: 2,
       clientX: 20,
@@ -59,13 +61,13 @@ describe("Explorer presentations across native windows", () => {
       stopPropagation() {},
     });
     window.dispatchEvent(new MouseEvent("mousemove"));
-    expect(move).not.toHaveBeenCalled();
+    assert.equal(move.mock.callCount(), 0);
     const remoteWindow = extra.getDocument().defaultView;
     remoteWindow.dispatchEvent(new remoteWindow.MouseEvent("mouseup"));
-    expect(plot._pan).toBeNull();
+    assert.equal(plot._pan, null);
     await workspace.attachWindow(extra);
-    expect(plot.refs.container).toBe(gd);
-    expect(plot.document).toBe(workspace.getMainWindow().getDocument());
-    expect(gd.layout.xaxis.range).toEqual([1.1, 1.6]);
+    assert.equal(plot.refs.container, gd);
+    assert.equal(plot.document, workspace.getMainWindow().getDocument());
+    assert.deepEqual(gd.layout.xaxis.range, [1.1, 1.6]);
   });
 });

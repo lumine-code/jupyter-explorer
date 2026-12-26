@@ -1,5 +1,8 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const { CompositeDisposable, Disposable, Emitter } = require("lumine");
-const { recordRequest, generationKernel, settle } = require("./request-fixture");
+const { recordRequest, generationKernel, settle } = require("../helpers/request-fixture");
 
 describe("explorer provider ownership", () => {
   let main;
@@ -7,8 +10,8 @@ describe("explorer provider ownership", () => {
   let leases;
 
   beforeEach(() => {
-    main = require("../lib/main");
-    store = require("../lib/explorer-store").explorerStore;
+    main = require("../../lib/main");
+    store = require("../../lib/explorer-store").explorerStore;
     main.initialize();
     main.activate();
     const hub = lumine.packages.serviceHub;
@@ -39,15 +42,13 @@ describe("explorer provider ownership", () => {
     });
   }
 
-  function provider(kernel = null) {
+  function provider(t, kernel = null) {
     return {
       getActiveKernel: () => kernel,
       getKernelForItem: () => kernel,
       getKernelForEditor: () => kernel,
       peekKernelState: () => ({ language: "python", connectionState: "ready" }),
-      onDidRemoveKernel: jasmine
-        .createSpy("subscribe to removal")
-        .and.callFake(() => new Disposable()),
+      onDidRemoveKernel: t.mock.fn(() => new Disposable()),
     };
   }
 
@@ -64,40 +65,40 @@ describe("explorer provider ownership", () => {
     return registrations;
   }
 
-  it("cancels the previous provider's pinned query and ignores its old disposer", async () => {
+  it("cancels the previous provider's pinned query and ignores its old disposer", async (t) => {
     const kernel = fakeKernel();
-    const first = publish("jupyter.kernel", provider(kernel));
+    const first = publish("jupyter.kernel", provider(t, kernel));
     await settle();
     store.load(kernel, "value");
-    const replacement = publish("jupyter.kernel", provider());
+    const replacement = publish("jupyter.kernel", provider(t));
     await settle();
-    expect(kernel.requests[0].disposed).toBe(true);
-    expect(store.kernel).toBeNull();
+    assert.equal(kernel.requests[0].disposed, true);
+    assert.equal(store.kernel, null);
     const pane = main.deserializeExplorerPane();
     first.dispose();
-    expect(pane.destroyed).not.toBe(true);
+    assert.notEqual(pane.destroyed, true);
     replacement.dispose();
-    expect(pane.destroyed).toBe(true);
+    assert.equal(pane.destroyed, true);
   });
 
-  it("resets the store once per withdrawal and once per open pane at deactivation", async () => {
-    const lease = publish("jupyter.kernel", provider());
+  it("resets the store once per withdrawal and once per open pane at deactivation", async (t) => {
+    const lease = publish("jupyter.kernel", provider(t));
     await settle();
     const first = main.deserializeExplorerPane();
-    const reset = spyOn(store, "reset").and.callThrough();
+    const reset = t.mock.method(store, "reset");
     lease.dispose();
-    expect(first.isDestroyed()).toBeTrue();
-    expect(reset).toHaveBeenCalledTimes(1);
+    assert.equal(first.isDestroyed(), true);
+    assert.equal(reset.mock.callCount(), 1);
     const second = main.deserializeExplorerPane();
     main.deactivate();
-    expect(second.isDestroyed()).toBeTrue();
-    expect(reset).toHaveBeenCalledTimes(2);
+    assert.equal(second.isDestroyed(), true);
+    assert.equal(reset.mock.callCount(), 2);
   });
 
-  it("keeps a replacement pane's autocomplete service during synchronous reopening", () => {
+  it("keeps a replacement pane's autocomplete service during synchronous reopening", (t) => {
     const item = main.deserializeExplorerPane();
     const previous = main.consumeAutocompleteWatchEditor(() => new Disposable());
-    const service = jasmine.createSpy("new completions").and.callFake(() => new Disposable());
+    const service = t.mock.fn(() => new Disposable());
     let replacement;
     item.onDidDestroy(() => {
       replacement = main.deserializeExplorerPane();
@@ -105,73 +106,81 @@ describe("explorer provider ownership", () => {
     });
     main.deactivate();
     previous.dispose();
-    expect(main.deserializeExplorerPane()).toBe(replacement);
-    const { autocompleteConsumer } = require("../lib/autocomplete");
+    assert.equal(main.deserializeExplorerPane(), replacement);
+    const { autocompleteConsumer } = require("../../lib/autocomplete");
     const editor = {};
     try {
       autocompleteConsumer.watchPanelEditor(editor);
-      expect(service).toHaveBeenCalledWith(editor, ["default", "workspace-center"]);
+      assert.ok(
+        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+          service.mock.calls,
+          [editor, ["default", "workspace-center"]],
+        ),
+      );
     } finally {
       autocompleteConsumer.forget(editor);
     }
   });
 
-  it("releases a failing pane and its kernel binding before allowing a fresh open", async () => {
-    const detach = jasmine.createSpy("detach kernel listener");
-    publish("jupyter.kernel", { ...provider(), onDidRemoveKernel: () => new Disposable(detach) });
+  it("releases a failing pane and its kernel binding before allowing a fresh open", async (t) => {
+    const detach = t.mock.fn();
+    publish("jupyter.kernel", { ...provider(t), onDidRemoveKernel: () => new Disposable(detach) });
     await settle();
     const item = main.deserializeExplorerPane();
     lumine.workspace.getCenter().getActivePane().addItem(item);
     const destroy = item.component.destroy.bind(item.component);
-    spyOn(item.component, "destroy").and.callFake(() => {
+    t.mock.method(item.component, "destroy", () => {
       destroy();
       throw new Error("component cleanup failed");
     });
-    expect(() => main.deactivate()).toThrowError("component cleanup failed");
-    expect(lumine.workspace.paneForItem(item)).toBeUndefined();
-    expect(item.emitter.disposed).toBeTrue();
-    expect(detach).toHaveBeenCalledTimes(1);
-    expect(main.deserializeExplorerPane()).not.toBe(item);
+    assert.throws(
+      () => main.deactivate(),
+      (error) => error instanceof Error && error.message === "component cleanup failed",
+    );
+    assert.equal(lumine.workspace.paneForItem(item), undefined);
+    assert.equal(item.emitter.disposed, true);
+    assert.equal(detach.mock.callCount(), 1);
+    assert.notEqual(main.deserializeExplorerPane(), item);
   });
 
-  it("restores the previous kernel and context without closing the pane", async () => {
+  it("restores the previous kernel and context without closing the pane", async (t) => {
     const earlier = fakeKernel();
     const current = fakeKernel();
-    const earlierProvider = provider(earlier);
+    const earlierProvider = provider(t, earlier);
     publish("jupyter.kernel", earlierProvider);
     publish("jupyter.context", context("previous"));
     await settle();
-    const kernelLease = publish("jupyter.kernel", provider(current));
+    const kernelLease = publish("jupyter.kernel", provider(t, current));
     const contextLease = publish("jupyter.context", context("current"));
     await settle();
     const open = () =>
       lumine.commands.dispatch(lumine.views.getView(lumine.workspace), "jupyter-explorer:open");
     await open();
-    expect(store.kernel).toBe(current);
-    expect(store.expression).toBe("current");
+    assert.equal(store.kernel, current);
+    assert.equal(store.expression, "current");
     const pane = main.deserializeExplorerPane();
 
     kernelLease.dispose();
     contextLease.dispose();
 
-    expect(current.requests[0].disposed).toBe(true);
-    expect(store.kernel).toBeNull();
-    expect(pane.destroyed).toBe(false);
+    assert.equal(current.requests[0].disposed, true);
+    assert.equal(store.kernel, null);
+    assert.equal(pane.destroyed, false);
     await open();
-    expect(main.deserializeExplorerPane()).toBe(pane);
-    expect(earlierProvider.onDidRemoveKernel).toHaveBeenCalledTimes(2);
-    expect(store.kernel).toBe(earlier);
-    expect(store.expression).toBe("previous");
+    assert.equal(main.deserializeExplorerPane(), pane);
+    assert.equal(earlierProvider.onDidRemoveKernel.mock.callCount(), 2);
+    assert.equal(store.kernel, earlier);
+    assert.equal(store.expression, "previous");
   });
 
-  it("uses the live cursor context during the retiring kernel's store reset", async () => {
+  it("uses the live cursor context during the retiring kernel's store reset", async (t) => {
     const earlier = fakeKernel();
     const retiring = fakeKernel();
-    publish("jupyter.kernel", provider(earlier));
+    publish("jupyter.kernel", provider(t, earlier));
     publish("jupyter.context", context("live_expression"));
-    const retiredExpression = jasmine.createSpy("retired expression").and.returnValue("obsolete");
+    const retiredExpression = t.mock.fn(() => "obsolete");
     const activation = publishActivation({
-      "jupyter.kernel": provider(retiring),
+      "jupyter.kernel": provider(t, retiring),
       "jupyter.context": { ...context("obsolete"), getExpressionAtCursor: retiredExpression },
     });
     await settle();
@@ -187,22 +196,22 @@ describe("explorer provider ownership", () => {
     activation.dispose();
     await reopening;
 
-    expect(retiring.requests[0].disposed).toBe(true);
-    expect(retiredExpression).not.toHaveBeenCalled();
-    expect(store.kernel).toBe(earlier);
-    expect(store.expression).toBe("live_expression");
+    assert.equal(retiring.requests[0].disposed, true);
+    assert.equal(retiredExpression.mock.callCount(), 0);
+    assert.equal(store.kernel, earlier);
+    assert.equal(store.expression, "live_expression");
   });
 
-  it("does not read or receive kernel events after its publishing activation retires", async () => {
-    const live = provider();
+  it("does not read or receive kernel events after its publishing activation retires", async (t) => {
+    const live = provider(t);
     publish("jupyter.kernel", live);
     const changed = new Emitter();
-    const retiring = provider();
-    const peek = spyOn(retiring, "peekKernelState").and.callThrough();
+    const retiring = provider(t);
+    const peek = t.mock.method(retiring, "peekKernelState");
     retiring.onDidChangeKernelState = (callback) => changed.on("change", callback);
     const target = lumine.workspace.getElement();
     const available = () => lumine.commands.canDispatch(target, "jupyter-explorer:open-data-file");
-    const invalidate = spyOn(lumine.commands, "invalidateAvailability").and.callThrough();
+    const invalidate = t.mock.method(lumine.commands, "invalidateAvailability");
     const autocomplete = {};
     let availableDuringCleanup, invalidatedDuringCleanup;
     leases.add(
@@ -211,9 +220,9 @@ describe("explorer provider ownership", () => {
         if (service !== autocomplete) return;
         return new Disposable(() => {
           availableDuringCleanup = available();
-          const before = invalidate.calls.count();
+          const before = invalidate.mock.callCount();
           changed.emit("change");
-          invalidatedDuringCleanup = invalidate.calls.count() !== before;
+          invalidatedDuringCleanup = invalidate.mock.callCount() !== before;
         });
       }),
     );
@@ -223,20 +232,20 @@ describe("explorer provider ownership", () => {
       "jupyter.kernel": retiring,
     });
     await settle();
-    expect(available()).toBe(true);
-    peek.calls.reset();
+    assert.equal(available(), true);
+    peek.mock.resetCalls();
 
     activation.dispose();
 
-    expect(availableDuringCleanup).toBe(false);
-    expect(invalidatedDuringCleanup).toBe(false);
-    expect(peek).not.toHaveBeenCalled();
-    expect(available()).toBe(true);
+    assert.equal(availableDuringCleanup, false);
+    assert.equal(invalidatedDuringCleanup, false);
+    assert.equal(peek.mock.callCount(), 0);
+    assert.equal(available(), true);
   });
 
-  it("keeps a shared provider bound until its last edge is withdrawn", async () => {
+  it("keeps a shared provider bound until its last edge is withdrawn", async (t) => {
     const kernel = fakeKernel();
-    const service = provider(kernel);
+    const service = provider(t, kernel);
     const first = publish("jupyter.kernel", service);
     await settle();
     store.load(kernel, "value");
@@ -245,87 +254,94 @@ describe("explorer provider ownership", () => {
 
     duplicate.dispose();
 
-    expect(service.onDidRemoveKernel).toHaveBeenCalledTimes(1);
-    expect(store.kernel).toBe(kernel);
-    expect(kernel.requests[0].disposed).not.toBe(true);
+    assert.equal(service.onDidRemoveKernel.mock.callCount(), 1);
+    assert.equal(store.kernel, kernel);
+    assert.notEqual(kernel.requests[0].disposed, true);
     first.dispose();
-    expect(kernel.requests[0].disposed).toBe(true);
+    assert.equal(kernel.requests[0].disposed, true);
   });
 
-  it("does not submit a request if its transport changes during the loading update", async () => {
+  it("does not submit a request if its transport changes during the loading update", async (t) => {
     const earlier = fakeKernel();
     const replacement = fakeKernel();
-    publish("jupyter.kernel", provider(earlier));
+    publish("jupyter.kernel", provider(t, earlier));
     await settle();
     const listener = store.onDidUpdate(() => {
       if (!store.loading) return;
       listener.dispose();
-      publish("jupyter.kernel", provider(replacement));
+      publish("jupyter.kernel", provider(t, replacement));
     });
     leases.add(listener);
 
     store.load(earlier, "value");
 
-    expect(earlier.requests).toEqual([]);
-    expect(store.kernel).toBeNull();
-    expect(store.session).toBeNull();
-    expect(store.loading).toBe(false);
+    assert.deepEqual(earlier.requests, []);
+    assert.equal(store.kernel, null);
+    assert.equal(store.session, null);
+    assert.equal(store.loading, false);
   });
 
-  it("attaches only the still-live provider when startup defers subscriptions", async () => {
-    spyOn(lumine.packages, "hasLoadedInitialPackages").and.returnValue(true);
-    spyOn(lumine.packages, "hasActivatedInitialPackages").and.returnValue(false);
-    const live = provider();
-    const withdrawn = provider();
+  it("attaches only the still-live provider when startup defers subscriptions", async (t) => {
+    t.mock.method(lumine.packages, "hasLoadedInitialPackages", () => true);
+    t.mock.method(lumine.packages, "hasActivatedInitialPackages", () => false);
+    const live = provider(t);
+    const withdrawn = provider(t);
     publish("jupyter.kernel", live);
     publish("jupyter.kernel", withdrawn).dispose();
-    expect(live.onDidRemoveKernel).not.toHaveBeenCalled();
+    assert.equal(live.onDidRemoveKernel.mock.callCount(), 0);
 
     await settle();
 
-    expect(live.onDidRemoveKernel).toHaveBeenCalledTimes(1);
-    expect(withdrawn.onDidRemoveKernel).not.toHaveBeenCalled();
+    assert.equal(live.onDidRemoveKernel.mock.callCount(), 1);
+    assert.equal(withdrawn.onDidRemoveKernel.mock.callCount(), 0);
   });
 
-  it("drops the command's file dialog result after the provider changes and returns", async () => {
+  it("drops the command's file dialog result after the provider changes and returns", async (t) => {
     const earlier = fakeKernel();
-    const original = provider(earlier);
+    const original = provider(t, earlier);
     publish("jupyter.kernel", original);
     const target = lumine.workspace.getElement();
-    jasmine.attachToDOM(target);
+    globalThis.attachToDOM(target);
     const editor = await lumine.workspace.open();
     const dialog = Promise.withResolvers();
     try {
       const { window, documentItem } = lumine.workspace.resolveCommandContext(target);
-      expect(documentItem).toBe(editor);
-      const showDialog = spyOn(window, "showOpenDialog").and.returnValue(dialog.promise);
+      assert.equal(documentItem, editor);
+      const showDialog = t.mock.method(
+        window,
+        "showOpenDialog",
+        (
+          (value) => () =>
+            value
+        )(dialog.promise),
+      );
       await settle();
       const opening = lumine.commands.dispatch(target, "jupyter-explorer:open-data-file");
-      expect(showDialog).toHaveBeenCalledTimes(1);
-      if (!showDialog.calls.any()) return;
+      assert.equal(showDialog.mock.callCount(), 1);
+      if (!(showDialog.mock.callCount() > 0)) return;
 
-      const replacement = provider();
+      const replacement = provider(t);
       const lease = publish("jupyter.kernel", replacement);
       await settle();
-      expect(replacement.onDidRemoveKernel).toHaveBeenCalledTimes(1);
+      assert.equal(replacement.onDidRemoveKernel.mock.callCount(), 1);
       lease.dispose();
       await settle();
-      expect(original.onDidRemoveKernel).toHaveBeenCalledTimes(2);
+      assert.equal(original.onDidRemoveKernel.mock.callCount(), 2);
       dialog.resolve({ filePaths: ["data.parquet"] });
 
       await opening;
 
-      expect(earlier.requests).toEqual([]);
-      expect(store.kernel).toBeNull();
+      assert.deepEqual(earlier.requests, []);
+      assert.equal(store.kernel, null);
     } finally {
       dialog.resolve({ filePaths: [] });
       editor.destroy();
     }
   });
 
-  it("drops a file dialog from a retired activation even if the same service returns", async () => {
+  it("drops a file dialog from a retired activation even if the same service returns", async (t) => {
     const kernel = fakeKernel();
-    const service = provider(kernel);
+    const service = provider(t, kernel);
     const autocomplete = {};
     const hub = lumine.packages.serviceHub;
     leases.add(
@@ -339,23 +355,30 @@ describe("explorer provider ownership", () => {
       "jupyter.kernel": service,
     });
     const target = lumine.workspace.getElement();
-    jasmine.attachToDOM(target);
+    globalThis.attachToDOM(target);
     const editor = await lumine.workspace.open();
     const dialog = Promise.withResolvers();
     try {
       const { window } = lumine.workspace.resolveCommandContext(target);
-      const showDialog = spyOn(window, "showOpenDialog").and.returnValue(dialog.promise);
+      const showDialog = t.mock.method(
+        window,
+        "showOpenDialog",
+        (
+          (value) => () =>
+            value
+        )(dialog.promise),
+      );
       await settle();
       const opening = lumine.commands.dispatch(target, "jupyter-explorer:open-data-file");
-      expect(showDialog).toHaveBeenCalledTimes(1);
+      assert.equal(showDialog.mock.callCount(), 1);
 
       activation.dispose();
       dialog.resolve({ filePaths: ["data.parquet"] });
       await opening;
 
-      expect(service.onDidRemoveKernel).toHaveBeenCalledTimes(2);
-      expect(kernel.requests).toEqual([]);
-      expect(store.kernel).toBeNull();
+      assert.equal(service.onDidRemoveKernel.mock.callCount(), 2);
+      assert.deepEqual(kernel.requests, []);
+      assert.equal(store.kernel, null);
     } finally {
       dialog.resolve({ filePaths: [] });
       editor.destroy();
@@ -365,17 +388,25 @@ describe("explorer provider ownership", () => {
   it("does not reopen a retired explorer provider", async () => {
     const service = main.provideExplorer();
     main.deactivate();
-    expect(await service.explore(null, "value")).toBeUndefined();
-    expect(
+    assert.equal(await service.explore(null, "value"), undefined);
+    assert.equal(
       lumine.workspace.getPaneItems().some((item) => item.getURI?.() === main.EXPLORER_URI),
-    ).toBe(false);
+      false,
+    );
   });
-  it("does not load a file after its dialog outlives the explorer package", async () => {
+  it("does not load a file after its dialog outlives the explorer package", async (t) => {
     let finish;
-    spyOn(lumine.window, "showOpenDialog").and.returnValue(
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
+    t.mock.method(
+      lumine.window,
+      "showOpenDialog",
+      (
+        (value) => () =>
+          value
+      )(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      ),
     );
     const kernel = generationKernel({
       language: "python",
@@ -387,7 +418,7 @@ describe("explorer provider ownership", () => {
     const opening = main.provideExplorer().openFile(kernel, null);
     main.deactivate();
     finish({ filePaths: ["data.parquet"] });
-    expect(await opening).toBeUndefined();
-    expect(kernel.requests.length).toBe(0);
+    assert.equal(await opening, undefined);
+    assert.ok(kernel.requests.length === 0);
   });
 });

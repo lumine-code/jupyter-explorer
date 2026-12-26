@@ -1,6 +1,8 @@
-const { recordRequest, settle } = require("./request-fixture");
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { recordRequest, settle } = require("../helpers/request-fixture");
 const { execFileSync } = require("node:child_process");
-const { ExplorerStore, buildSerializerCode } = require("../lib/explorer-store");
+const { ExplorerStore, buildSerializerCode } = require("../../lib/explorer-store");
 function kernel() {
   const requests = [];
   return {
@@ -51,14 +53,14 @@ describe("explorer query lifetime", () => {
       });
       await settle();
     }
-    expect(store.loading).toBe(true);
+    assert.equal(store.loading, true);
     source.requests[0].receive({
       output_type: "status",
       execution_state: "idle",
     });
     await settle();
-    expect(store.payload).toEqual(payload);
-    expect(store.loading).toBe(false);
+    assert.deepEqual(store.payload, payload);
+    assert.equal(store.loading, false);
   });
   it("keeps the newest expression when an older query completes later", async () => {
     const store = new ExplorerStore();
@@ -77,7 +79,7 @@ describe("explorer query lifetime", () => {
       repr: "old result",
     });
     await settle();
-    expect(store.payload.repr).toBe("new result");
+    assert.equal(store.payload.repr, "new result");
   });
   it("ignores replies after reset or a kernel switch", async () => {
     const store = new ExplorerStore();
@@ -91,7 +93,7 @@ describe("explorer query lifetime", () => {
       repr: "late",
     });
     await settle();
-    expect(store.payload).toBeNull();
+    assert.equal(store.payload, null);
     store.load(previous, "old");
     await settle();
     store.adoptKernel(kernel());
@@ -101,7 +103,7 @@ describe("explorer query lifetime", () => {
       repr: "late",
     });
     await settle();
-    expect(store.payload).toBeNull();
+    assert.equal(store.payload, null);
   });
   it("reports incomplete output and releases loading instead of waiting forever", async () => {
     const store = new ExplorerStore();
@@ -119,8 +121,8 @@ describe("explorer query lifetime", () => {
       execution_state: "idle",
     });
     await settle();
-    expect(store.loading).toBe(false);
-    expect(store.error).toContain("complete data snapshot");
+    assert.equal(store.loading, false);
+    assert.ok(store.error.includes("complete data snapshot"));
   });
   it("contains synchronous transport errors", async () => {
     const store = new ExplorerStore();
@@ -138,8 +140,8 @@ describe("explorer query lifetime", () => {
       "data",
     );
     await settle();
-    expect(store.loading).toBe(false);
-    expect(store.error).toBe("connection gone");
+    assert.equal(store.loading, false);
+    assert.equal(store.error, "connection gone");
   });
   it("accepts a snapshot after the evaluated expression prints other output", async () => {
     const store = new ExplorerStore();
@@ -157,14 +159,14 @@ describe("explorer query lifetime", () => {
       repr: "42",
     });
     await settle();
-    expect(store.payload.repr).toBe("42");
+    assert.equal(store.payload.repr, "42");
   });
   it("requests full statistics only when the summary view is selected", async () => {
     const store = new ExplorerStore();
     const source = kernel();
     store.load(source, "data");
     await settle();
-    expect(source.requests[0].code).toContain("INCLUDE_SUMMARY = False");
+    assert.ok(source.requests[0].code.includes("INCLUDE_SUMMARY = False"));
     finish(source.requests[0], {
       kind: "dataframe",
       columns: ["value"],
@@ -173,7 +175,7 @@ describe("explorer query lifetime", () => {
     await settle();
     store.setViewMode("summary");
     await settle();
-    expect(source.requests[1].code).toContain("INCLUDE_SUMMARY = True");
+    assert.ok(source.requests[1].code.includes("INCLUDE_SUMMARY = True"));
   });
 });
 function findPython() {
@@ -196,7 +198,7 @@ function findPython() {
   throw new Error("Live Python integration was enabled, but Python 3 is unavailable.");
 }
 const python = findPython();
-const pythonSuite = python ? describe : () => {};
+
 function serialize(setup, expression, includeSummary = false) {
   const harness = `import io, json, contextlib\n${setup}\nbuf = io.StringIO()\nwith contextlib.redirect_stdout(buf):\n    exec(${JSON.stringify(buildSerializerCode(expression, includeSummary))})\nprint(buf.getvalue())\n`;
   return JSON.parse(
@@ -207,81 +209,82 @@ function serialize(setup, expression, includeSummary = false) {
     }),
   );
 }
-pythonSuite("bounded Python explorer serialization", () => {
-  it("slices a tuple before iterating instead of materializing the whole input", async () => {
-    const payload = serialize(
-      "class BoundedTuple(tuple):\n    def __iter__(self):\n        raise RuntimeError('whole tuple iteration')\ndata = BoundedTuple(range(2000))",
-      "data",
-    );
-    expect(payload.kind).toBe("list");
-    expect(payload.rows.length).toBe(1000);
-    expect(payload.total_rows).toBe(2000);
+if (python)
+  describe("bounded Python explorer serialization", () => {
+    it("slices a tuple before iterating instead of materializing the whole input", async () => {
+      const payload = serialize(
+        "class BoundedTuple(tuple):\n    def __iter__(self):\n        raise RuntimeError('whole tuple iteration')\ndata = BoundedTuple(range(2000))",
+        "data",
+      );
+      assert.equal(payload.kind, "list");
+      assert.equal(payload.rows.length, 1000);
+      assert.equal(payload.total_rows, 2000);
+    });
+    it("stops dictionary iteration at the displayed row limit", async () => {
+      const payload = serialize(
+        "class BoundedDict(dict):\n    def items(self):\n        for i in range(2000):\n            if i >= 1000:\n                raise RuntimeError('read beyond displayed rows')\n            yield i, i\ndata = BoundedDict.fromkeys(range(2000))",
+        "data",
+      );
+      assert.equal(payload.kind, "dict");
+      assert.equal(payload.rows.length, 1000);
+      assert.equal(payload.total_rows, 2000);
+    });
+    it("keeps duplicate dataframe columns aligned with their displayed rows", async (t) => {
+      try {
+        execFileSync(python, ["-c", "import pandas"], {
+          windowsHide: true,
+          timeout: 10000,
+        });
+        await settle();
+      } catch {
+        t.skip("pandas is not installed in the available Python interpreter");
+        await settle();
+        return;
+      }
+      const payload = serialize(
+        "import pandas as pd\ndata = pd.DataFrame([[1,2]], columns=['value','value'])",
+        "data",
+      );
+      assert.equal(payload.kind, "dataframe");
+      assert.deepEqual(payload.columns, ["value", "value"]);
+      assert.deepEqual(payload.rows, [[1, 2]]);
+      assert.equal(payload.summary, undefined);
+    });
+    it("keeps full-data statistics available when explicitly requested", async (t) => {
+      try {
+        execFileSync(python, ["-c", "import pandas"], {
+          windowsHide: true,
+          timeout: 10000,
+        });
+        await settle();
+      } catch {
+        t.skip("pandas is not installed in the available Python interpreter");
+        await settle();
+        return;
+      }
+      const payload = serialize(
+        "import pandas as pd\ndata = pd.DataFrame({'value': range(1500)})",
+        "data",
+        true,
+      );
+      assert.equal(payload.rows.length, 1000);
+      assert.equal(payload.summary.rows[0][payload.summary.stats.indexOf("count")], 1500);
+      assert.equal(payload.summary.rows[0][payload.summary.stats.indexOf("mean")], 749.5);
+    });
+    it("renders zero-dimensional NumPy arrays as scalar values", async (t) => {
+      try {
+        execFileSync(python, ["-c", "import numpy"], {
+          windowsHide: true,
+          timeout: 10000,
+        });
+        await settle();
+      } catch {
+        t.skip("NumPy is not installed in the available Python interpreter");
+        await settle();
+        return;
+      }
+      const payload = serialize("import numpy as np\ndata = np.array(42)", "data");
+      assert.equal(payload.kind, "scalar");
+      assert.equal(payload.repr, "42");
+    });
   });
-  it("stops dictionary iteration at the displayed row limit", async () => {
-    const payload = serialize(
-      "class BoundedDict(dict):\n    def items(self):\n        for i in range(2000):\n            if i >= 1000:\n                raise RuntimeError('read beyond displayed rows')\n            yield i, i\ndata = BoundedDict.fromkeys(range(2000))",
-      "data",
-    );
-    expect(payload.kind).toBe("dict");
-    expect(payload.rows.length).toBe(1000);
-    expect(payload.total_rows).toBe(2000);
-  });
-  it("keeps duplicate dataframe columns aligned with their displayed rows", async () => {
-    try {
-      execFileSync(python, ["-c", "import pandas"], {
-        windowsHide: true,
-        timeout: 10000,
-      });
-      await settle();
-    } catch {
-      pending("pandas is not installed in the available Python interpreter");
-      await settle();
-      return;
-    }
-    const payload = serialize(
-      "import pandas as pd\ndata = pd.DataFrame([[1,2]], columns=['value','value'])",
-      "data",
-    );
-    expect(payload.kind).toBe("dataframe");
-    expect(payload.columns).toEqual(["value", "value"]);
-    expect(payload.rows).toEqual([[1, 2]]);
-    expect(payload.summary).toBeUndefined();
-  });
-  it("keeps full-data statistics available when explicitly requested", async () => {
-    try {
-      execFileSync(python, ["-c", "import pandas"], {
-        windowsHide: true,
-        timeout: 10000,
-      });
-      await settle();
-    } catch {
-      pending("pandas is not installed in the available Python interpreter");
-      await settle();
-      return;
-    }
-    const payload = serialize(
-      "import pandas as pd\ndata = pd.DataFrame({'value': range(1500)})",
-      "data",
-      true,
-    );
-    expect(payload.rows.length).toBe(1000);
-    expect(payload.summary.rows[0][payload.summary.stats.indexOf("count")]).toBe(1500);
-    expect(payload.summary.rows[0][payload.summary.stats.indexOf("mean")]).toBe(749.5);
-  });
-  it("renders zero-dimensional NumPy arrays as scalar values", async () => {
-    try {
-      execFileSync(python, ["-c", "import numpy"], {
-        windowsHide: true,
-        timeout: 10000,
-      });
-      await settle();
-    } catch {
-      pending("NumPy is not installed in the available Python interpreter");
-      await settle();
-      return;
-    }
-    const payload = serialize("import numpy as np\ndata = np.array(42)", "data");
-    expect(payload.kind).toBe("scalar");
-    expect(payload.repr).toBe("42");
-  });
-});

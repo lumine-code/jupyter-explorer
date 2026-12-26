@@ -1,25 +1,27 @@
-const ExplorerPane = require("../lib/explorer-pane");
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const ExplorerPane = require("../../lib/explorer-pane");
 
 // A pane drops an item only when the item tells it so. Losing the kernel
 // service destroys the item directly rather than through `pane.destroyItem`,
 // which would otherwise leave the tab behind holding an emptied element.
 
 describe("jupyter-explorer pane teardown", () => {
-  jasmine.itWithDocumentFocus(
+  globalThis.itWithDocumentFocus(
     "does not override an explicit expression focus with a pending pane handoff",
-    async () => {
+    async (t) => {
       const item = new ExplorerPane();
       try {
-        jasmine.attachToDOM(item.element);
-        const redirect = spyOn(item, "focus");
+        globalThis.attachToDOM(item.element);
+        const redirect = t.mock.method(item, "focus", () => {});
         item.element.focus();
-        expect(item.focusFrame.pending).toBeTrue();
+        assert.equal(item.focusFrame.pending, true);
         item.focusExpression();
         const active = document.activeElement;
-        expect(active).not.toBe(item.element);
+        assert.notEqual(active, item.element);
         await window.waitForFrames(() => !item.focusFrame.pending);
-        expect(document.activeElement).toBe(active);
-        expect(redirect).not.toHaveBeenCalled();
+        assert.equal(document.activeElement, active);
+        assert.equal(redirect.mock.callCount(), 0);
       } finally {
         item.destroy();
       }
@@ -31,16 +33,16 @@ describe("jupyter-explorer pane teardown", () => {
     const pane = lumine.workspace.getCenter().getActivePane();
     pane.addItem(item);
 
-    expect(pane.getItems()).toContain(item);
+    assert.ok(pane.getItems().includes(item));
 
     item.destroy();
 
-    expect(pane.getItems()).not.toContain(item);
+    assert.ok(!pane.getItems().includes(item));
   });
 
   it("survives being destroyed twice", () => {
     const item = new ExplorerPane();
     item.destroy();
-    expect(() => item.destroy()).not.toThrow();
+    assert.doesNotThrow(() => item.destroy());
   });
 });

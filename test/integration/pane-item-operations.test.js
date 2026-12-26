@@ -1,10 +1,12 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("jupyter-explorer singleton pane operations", () => {
   let item;
 
   beforeEach(async () => {
     lumine.config.set("about.showOnStartup", false);
     await lumine.packages.activatePackage("jupyter-explorer");
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     item = await lumine.workspace.open("lumine://jupyter-explorer");
   });
 
@@ -18,18 +20,19 @@ describe("jupyter-explorer singleton pane operations", () => {
     const sourcePane = lumine.workspace.paneForItem(item);
     const root = lumine.views.getView(item);
     const moved = await lumine.workspace.movePaneItem(item, { splitDirection: "right" });
-    expect(moved.item).toBe(item);
-    expect(moved.pane).not.toBe(sourcePane);
-    expect(sourcePane.getItems()).toEqual([]);
-    expect(sourcePane.isDestroyed()).toBe(false);
-    expect(lumine.views.getView(item)).toBe(root);
+    assert.equal(moved.item, item);
+    assert.notEqual(moved.pane, sourcePane);
+    assert.deepEqual(sourcePane.getItems(), []);
+    assert.equal(sourcePane.isDestroyed(), false);
+    assert.equal(lumine.views.getView(item), root);
     const panes = lumine.workspace.getCenter().getPanes();
     const activePane = lumine.workspace.getActivePane();
-    await expectAsync(
-      lumine.workspace.copyPaneItem(item, { splitDirection: "down" }),
-    ).toBeResolvedTo(null);
-    expect(lumine.workspace.getCenter().getPanes()).toEqual(panes);
-    expect(lumine.workspace.getActivePane()).toBe(activePane);
-    expect(lumine.workspace.paneForItem(item)).toBe(moved.pane);
+    await assert.deepEqual(
+      await lumine.workspace.copyPaneItem(item, { splitDirection: "down" }),
+      null,
+    );
+    assert.deepEqual(lumine.workspace.getCenter().getPanes(), panes);
+    assert.equal(lumine.workspace.getActivePane(), activePane);
+    assert.equal(lumine.workspace.paneForItem(item), moved.pane);
   });
 });

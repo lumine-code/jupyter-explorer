@@ -1,6 +1,8 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const etch = require("@lumine-code/etch");
-const Explorer = require("../lib/explorer");
-const { ExplorerStore } = require("../lib/explorer-store");
+const Explorer = require("../../lib/explorer");
+const { ExplorerStore } = require("../../lib/explorer-store");
 
 // The panel moved off React, where several of its pieces were function
 // components. Etch calls a function tag with `new` and reads `.element` off the
@@ -47,14 +49,13 @@ describe("data explorer", () => {
 
   const body = () => component.element.querySelector(".explorer-body");
 
-  jasmine.itWithDocumentFocus(
+  globalThis.itWithDocumentFocus(
     "returns focus to drill results only while navigation still owns it",
-    async () => {
-      jasmine.useRealClock();
-      jasmine.attachToDOM(component.element);
-      const focus = spyOn(component, "focusBody").and.callThrough();
+    async (t) => {
+      globalThis.attachToDOM(component.element);
+      const focus = t.mock.method(component, "focusBody");
       const other = document.createElement("button");
-      jasmine.attachToDOM(other);
+      globalThis.attachToDOM(other);
       body().focus();
       store.focusToken++;
       store.loading = true;
@@ -64,79 +65,79 @@ describe("data explorer", () => {
       store.payload = { kind: "scalar", repr: "42" };
       await component.update();
       await window.waitForFrames(() => !component.focusFrame.pending);
-      expect(document.activeElement).toBe(other);
-      expect(focus).not.toHaveBeenCalled();
+      assert.equal(document.activeElement, other);
+      assert.equal(focus.mock.callCount(), 0);
 
       body().focus();
       store.focusToken++;
       await component.update();
       await window.waitForFrames(() => !component.focusFrame.pending);
-      expect(focus).toHaveBeenCalledTimes(1);
-      expect(document.activeElement).toBe(body().querySelector(".explorer-scalar"));
+      assert.equal(focus.mock.callCount(), 1);
+      assert.equal(document.activeElement, body().querySelector(".explorer-scalar"));
     },
   );
 
   it("asks for an expression before anything is loaded", () => {
     flush(component);
-    expect(body().textContent).toContain("No data loaded");
+    assert.ok(body().textContent.includes("No data loaded"));
   });
 
   it("renders the toolbar and the expression editor", () => {
     flush(component);
-    expect(component.element.querySelectorAll(".explorer-view-toggle .btn").length).toBe(4);
+    assert.equal(component.element.querySelectorAll(".explorer-view-toggle .btn").length, 4);
     const editorElement = component.element.querySelector("lumine-text-editor.explorer-expression");
-    expect(editorElement).toBeTruthy();
-    expect(lumine.textEditors.roleFor(editorElement.getModel())).toBe("input");
+    assert.ok(editorElement);
+    assert.equal(lumine.textEditors.roleFor(editorElement.getModel()), "input");
   });
 
   it("renders the canvas grid for a tabular payload", () => {
     store.setPayload(tabularPayload());
     flush(component);
 
-    expect(component.element.querySelector(".canvas-grid-canvas")).toBeTruthy();
-    expect(component.element.querySelector(".canvas-grid-overlay")).toBeTruthy();
-    expect(component.element.querySelector(".explorer-canvas-wrap")).toBeTruthy();
+    assert.ok(component.element.querySelector(".canvas-grid-canvas"));
+    assert.ok(component.element.querySelector(".canvas-grid-overlay"));
+    assert.ok(component.element.querySelector(".explorer-canvas-wrap"));
   });
 
   it("adapts explorer search and selection state to the shared grid", () => {
     store.setPayload(tabularPayload());
     flush(component);
     const adapter = store.activeGrid;
-    expect(adapter).toBeTruthy();
-    expect(adapter.normalizedSelections()).toEqual([]);
+    assert.ok(adapter);
+    assert.deepEqual(adapter.normalizedSelections(), []);
 
     adapter.selectCells([
       { row: 0, column: 0 },
       { row: 2, column: 2 },
     ]);
-    expect(adapter.normalizedSelections().length).toBe(2);
-    expect(adapter.activeCell()).toEqual({ row: 2, column: 2 });
+    assert.equal(adapter.normalizedSelections().length, 2);
+    assert.deepEqual(adapter.activeCell(), { row: 2, column: 2 });
 
     store.setSearchMatches([{ row: 1, column: 1 }], 0);
     flush(component);
-    expect(adapter.highlights).toEqual([{ row: 1, column: 1 }]);
-    expect(adapter.currentHighlight).toEqual({ row: 1, column: 1 });
-    expect(adapter.captureState().selections.length).toBe(2);
+    assert.deepEqual(adapter.highlights, [{ row: 1, column: 1 }]);
+    assert.deepEqual(adapter.currentHighlight, { row: 1, column: 1 });
+    assert.equal(adapter.captureState().selections.length, 2);
 
     adapter.startSelection({ zone: "body", row: 2, column: 2 });
     adapter.moveActiveSelection(-1, -1, true);
-    expect(adapter.publicActiveCell()).toEqual({
+    assert.deepEqual(adapter.publicActiveCell(), {
       row: 1,
       column: 1,
       windowRow: 1,
     });
-    expect(adapter.normalizedSelections()).toEqual([{ r0: 1, c0: 1, r1: 2, c1: 2 }]);
+    assert.deepEqual(adapter.normalizedSelections(), [{ r0: 1, c0: 1, r1: 2, c1: 2 }]);
 
     adapter.selectColumnAt(1);
-    expect(adapter.selectionMode).toBe("column");
-    expect(adapter.normalizedSelections()).toEqual([{ r0: 0, c0: 1, r1: 2, c1: 1 }]);
+    assert.equal(adapter.selectionMode, "column");
+    assert.deepEqual(adapter.normalizedSelections(), [{ r0: 0, c0: 1, r1: 2, c1: 1 }]);
   });
 
   it("falls back to the repr when the value is not tabular", () => {
     store.setPayload({ kind: "scalar", name: "x", repr: "42" });
     flush(component);
 
-    expect(component.element.querySelector(".explorer-scalar").textContent).toContain("42");
+    assert.ok(component.element.querySelector(".explorer-scalar").textContent.includes("42"));
   });
 
   it("switches to every view without losing the grid", () => {
@@ -149,8 +150,8 @@ describe("data explorer", () => {
 
       // The grid stays mounted and is hidden, so switching back is cheap.
       const grid = component.element.querySelector(".explorer-grid-view");
-      expect(grid).toBeTruthy();
-      expect(grid.classList.contains("is-hidden")).toBe(view !== "grid");
+      assert.ok(grid);
+      assert.equal(grid.classList.contains("is-hidden"), view !== "grid");
     }
   });
 
@@ -160,8 +161,8 @@ describe("data explorer", () => {
     flush(component);
 
     const table = component.element.querySelector(".explorer-alt-view .explorer-table");
-    expect(table).toBeTruthy();
-    expect(table.querySelectorAll("tbody tr").length).toBe(2);
+    assert.ok(table);
+    assert.equal(table.querySelectorAll("tbody tr").length, 2);
   });
 
   it("renders the axis controls for a chart view", () => {
@@ -172,46 +173,47 @@ describe("data explorer", () => {
     // These were function components under React; as tags they would render
     // nothing and take the whole patch down with them.
     const controls = component.element.querySelectorAll(".explorer-control");
-    expect(controls.length).toBeGreaterThan(0);
-    expect(component.element.querySelectorAll(".explorer-axis-select[role=combobox]").length).toBe(
+    assert.ok(controls.length > 0);
+    assert.equal(
+      component.element.querySelectorAll(".explorer-axis-select[role=combobox]").length,
       4,
     );
-    expect(component.element.querySelector("select")).toBeNull();
+    assert.equal(component.element.querySelector("select"), null);
   });
 
   it("focuses the plot surface on a left-button Plotly interaction", () => {
     store.setPayload(tabularPayload());
     store.setViewMode("scatter");
     flush(component);
-    jasmine.attachToDOM(component.element);
+    globalThis.attachToDOM(component.element);
 
     const plotSurface = component.element.querySelector(".explorer-plot");
     const plotly = component.element.querySelector(".explorer-plotly");
     plotly.dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true }));
 
-    expect(document.activeElement).toBe(plotSurface);
+    assert.equal(document.activeElement, plotSurface);
   });
 
-  it("rethemes Plotly charts when the active theme changes", async () => {
+  it("rethemes Plotly charts when the active theme changes", async (t) => {
     store.setPayload(tabularPayload());
     store.setViewMode("scatter");
     flush(component);
-    jasmine.attachToDOM(component.element);
+    globalThis.attachToDOM(component.element);
     const container = component.plot.refs.container;
-    component.plot.Plotly = await require("../lib/plotly-loader").loadPlotly();
+    component.plot.Plotly = await require("../../lib/plotly-loader").loadPlotly();
     component.plot._drawn = true;
     component.plot.themeSignature = JSON.stringify(Explorer.plotTheme(container));
-    spyOn(component.plot, "draw");
+    t.mock.method(component.plot, "draw", () => {});
 
     await lumine.themes.updateAppearance(() => {
       container.style.setProperty("--text-color", "rgb(12, 34, 56)");
     });
     await null;
 
-    expect(component.plot.draw).toHaveBeenCalled();
-    const [method, theme] = component.plot.draw.calls.mostRecent().args;
-    expect(method).toBe("react");
-    expect(theme.text).toBe("rgb(12, 34, 56)");
+    assert.ok(component.plot.draw.mock.callCount() > 0);
+    const [method, theme] = component.plot.draw.mock.calls.at(-1).arguments;
+    assert.equal(method, "react");
+    assert.equal(theme.text, "rgb(12, 34, 56)");
   });
 
   it("derives 2D and WebGL plot chrome from the active theme", () => {
@@ -226,31 +228,35 @@ describe("data explorer", () => {
       true,
     );
 
-    expect(layout.font).toEqual({
+    assert.deepEqual(layout.font, {
       color: "rgb(10, 20, 30)",
       family: "Spec Sans",
       size: 13,
     });
-    expect(layout.xaxis).toEqual(
-      jasmine.objectContaining({ color: "rgb(10, 20, 30)", gridcolor: "rgb(70, 80, 90)" }),
-    );
-    expect(layout.scene.bgcolor).toBe("rgba(0,0,0,0)");
-    expect(layout.scene.zaxis).toEqual(
-      jasmine.objectContaining({ title: "z", zerolinecolor: "rgb(70, 80, 90)" }),
-    );
+    assert.partialDeepStrictEqual(layout.xaxis, {
+      color: "rgb(10, 20, 30)",
+      gridcolor: "rgb(70, 80, 90)",
+    });
+    assert.equal(layout.scene.bgcolor, "rgba(0,0,0,0)");
+    assert.partialDeepStrictEqual(layout.scene.zaxis, {
+      title: "z",
+      zerolinecolor: "rgb(70, 80, 90)",
+    });
   });
 
   it("reports a load failure in place of the data", () => {
     store.setError("boom");
     flush(component);
 
-    expect(body().textContent).toContain("boom");
+    assert.ok(body().textContent.includes("boom"));
   });
 
   it("notes when the kernel capped the rows it returned", () => {
     store.setPayload({ ...tabularPayload(), truncated: true, total_rows: 999 });
     flush(component);
 
-    expect(component.element.querySelector(".explorer-pager").textContent).toContain("of 999 rows");
+    assert.ok(
+      component.element.querySelector(".explorer-pager").textContent.includes("of 999 rows"),
+    );
   });
 });

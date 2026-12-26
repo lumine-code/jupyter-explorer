@@ -37,7 +37,7 @@ jobs:
         run: npm pack --dry-run
 
   integration:
-    name: Lumine integration specs on ${{ matrix.os }}
+    name: Lumine integration tests on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -48,7 +48,6 @@ jobs:
       run:
         shell: bash
     env:
-      LUMINE_JASMINE_REPORTER: list
       LUMINE_TEST_LIVE_PYTHON: "true"
       LUMINE_DISABLE_SHELLING_OUT_FOR_ENVIRONMENT: "true"
     steps:
@@ -105,12 +104,12 @@ jobs:
       - name: Rebuild native modules for Electron
         working-directory: lumine
         run: npm run build
-      - name: Run the Jasmine spec suite
+      - name: Run the integration tests
         working-directory: lumine
         timeout-minutes: 20
         run: |
           if [[ "$RUNNER_OS" == "Linux" ]]; then
-            xvfb-run --auto-servernum npm start -- --test ../jupyter-explorer/spec
+            xvfb-run --auto-servernum node script/test-renderer.js ../jupyter-explorer/test/integration
           else
-            npm start -- --test ../jupyter-explorer/spec
+            node script/test-renderer.js ../jupyter-explorer/test/integration
           fi

@@ -1,5 +1,8 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const { Disposable } = require("lumine");
-const { recordRequest, generationKernel, settle } = require("./request-fixture");
+const { recordRequest, generationKernel, settle } = require("../helpers/request-fixture");
 function kernel() {
   return generationKernel({
     language: "python",
@@ -14,7 +17,7 @@ describe("jupyter-explorer command context ownership", () => {
   let main;
   let editor;
   beforeEach(() => {
-    main = require("../lib/main");
+    main = require("../../lib/main");
     main.initialize();
     main.activate();
     editor = lumine.workspace.buildTextEditor();
@@ -24,10 +27,10 @@ describe("jupyter-explorer command context ownership", () => {
     main.deactivate();
     editor.destroy();
   });
-  it("runs against the dispatch editor's kernel instead of the active document's kernel", async () => {
+  it("runs against the dispatch editor's kernel instead of the active document's kernel", async (t) => {
     const active = kernel();
     const target = kernel();
-    const lookup = jasmine.createSpy("lookup editor kernel").and.returnValue(target);
+    const lookup = t.mock.fn(() => target);
     main.consumeJupyterKernel({
       getActiveKernel: () => active,
       getKernelForEditor: lookup,
@@ -45,13 +48,13 @@ describe("jupyter-explorer command context ownership", () => {
     await settle();
     lumine.commands.dispatch(editor.element, "jupyter-explorer:explore");
     await settle();
-    expect(lookup).toHaveBeenCalledWith(editor);
-    expect(require("../lib/explorer-store").explorerStore.kernel).toBe(target);
-    expect(active.requests.length).toBe(0);
+    assert.ok(lookup.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [editor])));
+    assert.equal(require("../../lib/explorer-store").explorerStore.kernel, target);
+    assert.ok(active.requests.length === 0);
   });
-  it("keeps the new context when an older edge for the same service object detaches", async () => {
+  it("keeps the new context when an older edge for the same service object detaches", async (t) => {
     const target = kernel();
-    const lookup = jasmine.createSpy("lookup editor kernel").and.returnValue(target);
+    const lookup = t.mock.fn(() => target);
     main.consumeJupyterKernel({
       getActiveKernel: () => null,
       getKernelForEditor: lookup,
@@ -68,8 +71,8 @@ describe("jupyter-explorer command context ownership", () => {
     old.dispose();
     lumine.commands.dispatch(editor.element, "jupyter-explorer:explore");
     await settle();
-    expect(lookup).toHaveBeenCalledWith(editor);
-    expect(target.requests.length).toBeGreaterThan(0);
+    assert.ok(lookup.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [editor])));
+    assert.ok(target.requests.length > 0);
     current.dispose();
   });
 });
