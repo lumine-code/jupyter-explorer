@@ -178,26 +178,7 @@ describe("explorer query lifetime", () => {
     assert.ok(source.requests[1].code.includes("INCLUDE_SUMMARY = True"));
   });
 });
-function findPython() {
-  // Live interpreter tests are explicitly enabled in disposable integration CI.
-  if (process.env.LUMINE_TEST_LIVE_PYTHON !== "true") return null;
-  for (const candidate of ["python", "python3"]) {
-    try {
-      if (
-        /Python 3/.test(
-          execFileSync(candidate, ["--version"], {
-            windowsHide: true,
-            encoding: "utf8",
-            timeout: 10000,
-          }),
-        )
-      )
-        return candidate;
-    } catch {}
-  }
-  throw new Error("Live Python integration was enabled, but Python 3 is unavailable.");
-}
-const python = findPython();
+const python = require("../helpers/python");
 
 function serialize(setup, expression, includeSummary = false) {
   const harness = `import io, json, contextlib\n${setup}\nbuf = io.StringIO()\nwith contextlib.redirect_stdout(buf):\n    exec(${JSON.stringify(buildSerializerCode(expression, includeSummary))})\nprint(buf.getvalue())\n`;

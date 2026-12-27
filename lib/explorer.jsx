@@ -1665,10 +1665,7 @@ class Explorer {
         </div>
 
         {this.content.body}
-        <span
-          className="explorer-progress loading-spinner-tiny"
-          attributes={{ "aria-hidden": "true" }}
-        />
+        <span className="dock-refresh-progress" attributes={{ "aria-hidden": "true" }} />
       </div>
     );
   }

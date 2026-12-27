@@ -8,23 +8,7 @@ const { ExplorerCanvasGrid } = require("../../lib/explorer-grid");
 const ExplorerSearchAdapter = require("../../lib/explorer-search");
 const etch = require("@lumine-code/etch");
 const Explorer = require("../../lib/explorer");
-function findPython() {
-  // Live interpreter tests are explicitly enabled in disposable integration CI.
-  if (process.env.LUMINE_TEST_LIVE_PYTHON !== "true") return null;
-  for (const command of [process.env.LUMINE_EXPLORER_TEST_PYTHON, "python", "python3"].filter(
-    Boolean,
-  )) {
-    try {
-      execFileSync(command, ["-c", "import sys; assert sys.version_info.major == 3"], {
-        windowsHide: true,
-        timeout: 10000,
-      });
-      return command;
-    } catch {}
-  }
-  throw new Error("Live Python integration was enabled, but Python 3 is unavailable.");
-}
-const python = findPython();
+const python = require("../helpers/python");
 
 // Probe availability once. Broken imports in an installed module must fail the test.
 const availableModules = new Map();
@@ -304,10 +288,8 @@ describe("paged explorer lifecycle", () => {
     etch.updateSync(component);
     assert.equal(element.querySelector(".explorer-active-filters"), null);
     assert.equal(store.activeGrid, grid);
-    const indicator = element.querySelector(".explorer-progress");
-    const animation = indicator
-      .getAnimations()
-      .find((a) => a.animationName === "lumine-loading-delay");
+    const indicator = element.querySelector(".dock-refresh-progress");
+    const animation = indicator.getAnimations().find((a) => a.transitionProperty === "opacity");
     assert.ok(animation);
     animation.pause();
     for (const [time, opacity] of [
@@ -319,6 +301,7 @@ describe("paged explorer lifecycle", () => {
       assert.deepEqual(body.getBoundingClientRect().toJSON(), before);
     }
 
+    animation.finish();
     finish(filter, { ...payload(), row_count: 5000 });
     await settle();
     const firstPage = source.requests.at(-1);
@@ -336,7 +319,11 @@ describe("paged explorer lifecycle", () => {
     await settle();
     assert.equal(element.getAttribute("aria-busy"), "false");
     assert.equal(body.inert, false);
-    assert.equal(indicator.getAnimations().length, 0);
+    const ending = indicator.getAnimations().find((a) => a.transitionProperty === "opacity");
+    assert.ok(ending);
+    assert.equal(ending.effect.getTiming().delay, 160);
+    ending.finish();
+    assert.equal(Number(getComputedStyle(indicator).opacity), 0);
     assert.ok(element.querySelector(".explorer-active-filters"));
     assert.equal(store.activeGrid, grid);
     assert.equal(grid.rowCount, 5000);

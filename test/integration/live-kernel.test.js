@@ -2,6 +2,7 @@ const { describe, before, beforeEach, afterEach, after, it } = require("node:tes
 const assert = require("node:assert/strict");
 const { ExplorerStore } = require("../../lib/explorer-store");
 const { executeQuery, fileExpression } = require("../../lib/kernel-query");
+const python = require("../helpers/python");
 const { startLiveKernel } = require("../fixtures/live-kernel");
 
 function waitForStore(store, ready) {
@@ -23,7 +24,7 @@ function waitForStore(store, ready) {
 describe(
   "explorer sessions in a real Python notebook kernel",
   {
-    skip: process.env.LUMINE_TEST_LIVE_PYTHON !== "true" && "Requires LUMINE_TEST_LIVE_PYTHON=true",
+    skip: !python && "Requires LUMINE_TEST_LIVE_PYTHON=true",
   },
   () => {
     let kernel;
@@ -32,7 +33,7 @@ describe(
 
     before(
       async () => {
-        fixture = await startLiveKernel(process.env.LUMINE_TEST_PYTHON || "python");
+        fixture = await startLiveKernel(python);
         kernel = fixture.kernel;
       },
       { timeout: 40000 },
