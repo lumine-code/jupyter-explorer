@@ -1,5 +1,6 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
+const path = require("node:path");
 const etch = require("@lumine-code/etch");
 const Explorer = require("../../lib/explorer");
 const { ExplorerStore } = require("../../lib/explorer-store");
@@ -165,10 +166,18 @@ describe("data explorer", () => {
     assert.equal(table.querySelectorAll("tbody tr").length, 2);
   });
 
-  it("renders the axis controls for a chart view", () => {
+  it("renders the axis controls for a chart view", (t) => {
+    const stylesheet = lumine.themes.requireStylesheet(
+      path.join(__dirname, "../..", "styles", "main.css"),
+    );
+    t.after(() => stylesheet.dispose());
     store.setPayload(tabularPayload());
     store.setViewMode("scatter");
     flush(component);
+    const pane = document.createElement("div");
+    pane.className = "jupyter-explorer";
+    pane.append(component.element);
+    globalThis.attachToDOM(pane);
 
     // These were function components under React; as tags they would render
     // nothing and take the whole patch down with them.
@@ -179,6 +188,11 @@ describe("data explorer", () => {
       4,
     );
     assert.equal(component.element.querySelector("select"), null);
+    const group = component.element.querySelector(".explorer-axis-group");
+    assert.deepEqual(
+      [...group.children].map((control) => getComputedStyle(control).marginLeft),
+      ["0px", "-1px", "-1px"],
+    );
   });
 
   it("focuses the plot surface on a left-button Plotly interaction", () => {
