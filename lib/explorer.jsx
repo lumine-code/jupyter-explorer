@@ -567,9 +567,9 @@ class ResponsivePlot {
     e.preventDefault();
     e.stopPropagation();
     this.domWindow.addEventListener("mousemove", this.handleMouseMove);
-    this.domWindow.addEventListener("mouseup", this.handleMouseUp);
+    this.domWindow.addEventListener("mouseup", this.handleMouseUp, true);
     this.domWindow.addEventListener("blur", this.cancelPan);
-    this.domWindow.addEventListener("pointercancel", this.cancelPan);
+    this.domWindow.addEventListener("pointercancel", this.cancelPan, true);
   };
 
   handleMouseMove = (e) => {
@@ -628,9 +628,9 @@ class ResponsivePlot {
   stopTrackingPan() {
     this.panFrame.cancel();
     this.domWindow.removeEventListener("mousemove", this.handleMouseMove);
-    this.domWindow.removeEventListener("mouseup", this.handleMouseUp);
+    this.domWindow.removeEventListener("mouseup", this.handleMouseUp, true);
     this.domWindow.removeEventListener("blur", this.cancelPan);
-    this.domWindow.removeEventListener("pointercancel", this.cancelPan);
+    this.domWindow.removeEventListener("pointercancel", this.cancelPan, true);
   }
 
   // Escape clears any active box/lasso selection (un-dims all points).

@@ -43,6 +43,26 @@ describe("explorer plot lifetime", () => {
     window.dispatchEvent(new MouseEvent("mouseup", { button: 2, clientX: x, clientY: y }));
   }
 
+  it("settles a right drag using a release over a control that stops bubbling", async (t) => {
+    runtime.relayout = t.mock.fn();
+    const target = document.createElement("button");
+    globalThis.attachToDOM(target);
+    target.addEventListener("mouseup", (event) => event.stopPropagation(), { once: true });
+    pan();
+    move(30, 25);
+    target.dispatchEvent(
+      new MouseEvent("mouseup", { bubbles: true, button: 2, clientX: 20, clientY: 30 }),
+    );
+    await globalThis.flushMicrotasks();
+    assert.equal(runtime.relayout.mock.callCount(), 1);
+    assert.deepEqual(runtime.relayout.mock.calls[0].arguments[1], {
+      "xaxis.range": [-1, 9],
+      "yaxis.range": [12, 32],
+    });
+    assert.equal(plot._pan, null);
+    assert.equal(plot.panFrame.pending, false);
+  });
+
   it("coalesces right drags and publishes the release after a pending relayout", async (t) => {
     const slow = Promise.withResolvers();
     runtime.relayout = t.mock.fn(() => slow.promise);
