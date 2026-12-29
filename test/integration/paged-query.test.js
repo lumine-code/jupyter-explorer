@@ -275,6 +275,8 @@ describe("paged explorer lifecycle", () => {
     const source = await loadPage();
     const component = showPanel(t);
     const { element } = component;
+    assert.ok(element.querySelector('select[aria-label="Filter operation"]'));
+    assert.ok(element.querySelector('input[aria-label="Filter value"]'));
     const grid = store.activeGrid;
     await window.waitForFrames(() => grid.viewHeight > 0);
     const body = component.refs.body;
@@ -414,11 +416,27 @@ describe("paged explorer lifecycle", () => {
       total: 10000,
       nulls: 0,
       distinct: 1,
+      histogram: [
+        { min: 0, max: 4, count: 2000 },
+        { min: 4, max: 9, count: 8000 },
+      ],
       top: [{ value: 5, count: 10000 }],
     });
     await settle();
     etch.updateSync(component);
     const oldValue = component.element.querySelector(".explorer-profile-values button");
+    const histogram = component.element.querySelector(".explorer-profile-bins");
+    assert.equal(histogram.getAttribute("role"), "group");
+    assert.equal(histogram.getAttribute("aria-label"), "Filter all views by histogram range");
+    const bins = [...histogram.querySelectorAll("button")];
+    assert.deepEqual(
+      bins.map((button) => button.getAttribute("aria-label")),
+      ["0 … 4 (2000 rows)", "4 … 9 (8000 rows)"],
+    );
+    assert.deepEqual(
+      bins.map((button) => button.querySelector(".explorer-bin-bar").style.height),
+      ["12.5px", "50px"],
+    );
     store.loadProfile();
     etch.updateSync(component);
     assert.equal(component.element.querySelector(".explorer-profile-values button"), oldValue);

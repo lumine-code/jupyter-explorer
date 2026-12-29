@@ -1007,6 +1007,7 @@ function renderColumnProfile(store) {
   const filter = (rule) => {
     if (store.profile === profile && !store.loading && !store.profileLoading) store.addFilter(rule);
   };
+  const maxCount = profile.histogram?.reduce((max, bin) => Math.max(max, bin.count), 1);
   return (
     <div
       className="explorer-column-profile native-key-bindings"
@@ -1031,12 +1032,14 @@ function renderColumnProfile(store) {
       {profile.histogram?.length ? (
         <div
           className="explorer-profile-bins"
-          aria-label="Histogram; click a bin to filter every view"
+          role="group"
+          attributes={{ "aria-label": "Filter all views by histogram range" }}
         >
           {profile.histogram.map((bin, index) => (
             <button
               key={index}
               className="btn explorer-profile-bin"
+              attributes={{ "aria-label": `${bin.min} … ${bin.max} (${bin.count} rows)` }}
               title={`${bin.min} … ${bin.max}: ${bin.count} rows`}
               onClick={() =>
                 filter({
@@ -1051,7 +1054,7 @@ function renderColumnProfile(store) {
               <span
                 className="explorer-bin-bar"
                 style={{
-                  height: `${Math.max(2, (50 * bin.count) / Math.max(1, ...profile.histogram.map((entry) => entry.count)))}px`,
+                  height: `${Math.max(2, (50 * bin.count) / maxCount)}px`,
                 }}
               />
               <span>{bin.count}</span>
@@ -1102,7 +1105,7 @@ function renderDataTools(store) {
         </label>
         <select
           className="input-select"
-          aria-label="Filter operation"
+          attributes={{ "aria-label": "Filter operation" }}
           value={store.filterOperator}
           onChange={(event) => {
             if (!current()) return;
@@ -1118,7 +1121,7 @@ function renderDataTools(store) {
         </select>
         <input
           className="input-text native-key-bindings"
-          aria-label="Filter value"
+          attributes={{ "aria-label": "Filter value" }}
           placeholder={store.filterOperator === "range" ? "min..max" : "Value"}
           value={store.filterValue}
           disabled={["missing", "present"].includes(store.filterOperator)}
