@@ -27,6 +27,97 @@ describe("explorer plot lifetime", () => {
 
   afterEach(() => plot?.destroy());
 
+  function pan() {
+    plot.refs.container._fullLayout = {
+      xaxis: { range: [0, 10], _length: 100 },
+      yaxis: { range: [10, 30], _length: 200 },
+    };
+    plot.handleMouseDown(new MouseEvent("mousedown", { button: 2, clientX: 10, clientY: 10 }));
+  }
+
+  function move(x, y) {
+    window.dispatchEvent(new MouseEvent("mousemove", { buttons: 2, clientX: x, clientY: y }));
+  }
+
+  function release(x, y) {
+    window.dispatchEvent(new MouseEvent("mouseup", { button: 2, clientX: x, clientY: y }));
+  }
+
+  it("coalesces right drags and publishes the release after a pending relayout", async (t) => {
+    const slow = Promise.withResolvers();
+    runtime.relayout = t.mock.fn(() => slow.promise);
+    pan();
+    for (let i = 1; i <= 100; i++) move(10 + i, 10 + i);
+    assert.equal(runtime.relayout.mock.callCount(), 0);
+    await globalThis.waitForFrames(() => runtime.relayout.mock.callCount() > 0);
+    assert.equal(runtime.relayout.mock.callCount(), 1);
+    assert.deepEqual(runtime.relayout.mock.calls[0].arguments[1], {
+      "xaxis.range": [-10, 0],
+      "yaxis.range": [20, 40],
+    });
+    for (let i = 99; i >= 0; i--) move(10 + i, 10 + i);
+    release(30, 50);
+    await new Promise(requestAnimationFrame);
+    assert.equal(runtime.relayout.mock.callCount(), 1);
+    slow.resolve();
+    await globalThis.flushMicrotasks();
+    assert.equal(runtime.relayout.mock.callCount(), 2);
+    assert.deepEqual(runtime.relayout.mock.calls[1].arguments[1], {
+      "xaxis.range": [-2, 8],
+      "yaxis.range": [14, 34],
+    });
+    assert.equal(plot._pan, null);
+    assert.equal(plot.panFrame.pending, false);
+  });
+
+  it("uses the final right-button coordinates even before the next animation frame", async (t) => {
+    runtime.relayout = t.mock.fn();
+    pan();
+    move(30, 25);
+    release(20, 30);
+    await globalThis.flushMicrotasks();
+    assert.equal(runtime.relayout.mock.callCount(), 1);
+    assert.deepEqual(runtime.relayout.mock.calls[0].arguments[1], {
+      "xaxis.range": [-1, 9],
+      "yaxis.range": [12, 32],
+    });
+    assert.equal(plot.panFrame.pending, false);
+  });
+
+  it("retires queued panning on blur, pointer cancellation or a lost button", async (t) => {
+    runtime.relayout = t.mock.fn();
+    for (const event of [
+      new FocusEvent("blur"),
+      new PointerEvent("pointercancel"),
+      new MouseEvent("mousemove", { buttons: 0 }),
+    ]) {
+      pan();
+      move(30, 35);
+      window.dispatchEvent(event);
+      release(100, 100);
+      assert.equal(plot._pan, null);
+      assert.equal(plot.panFrame.pending, false);
+    }
+    await new Promise(requestAnimationFrame);
+    assert.equal(runtime.relayout.mock.callCount(), 0);
+  });
+
+  it("keeps a late error from an old pan out of a replacement figure", async (t) => {
+    const slow = Promise.withResolvers();
+    runtime.relayout = t.mock.fn(() => slow.promise);
+    pan();
+    move(30, 35);
+    await globalThis.waitForFrames(() => runtime.relayout.mock.callCount() > 0);
+    move(60, 70);
+    const replacement = plot.update({ figure: figure(3) });
+    slow.reject(new Error("Retired plot"));
+    await replacement;
+    await globalThis.flushMicrotasks();
+    assert.equal(plot.error, null);
+    assert.equal(runtime.relayout.mock.callCount(), 1);
+    assert.equal(plot._pan, null);
+  });
+
   it("contains a rejected render and keeps its root and anchor stable", async () => {
     const root = plot.element;
     const anchor = plot.refs.container;

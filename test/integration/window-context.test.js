@@ -63,7 +63,11 @@ describe("Explorer presentations across native windows", () => {
     window.dispatchEvent(new MouseEvent("mousemove"));
     assert.equal(move.mock.callCount(), 0);
     const remoteWindow = extra.getDocument().defaultView;
-    remoteWindow.dispatchEvent(new remoteWindow.MouseEvent("mouseup"));
+    remoteWindow.dispatchEvent(new remoteWindow.MouseEvent("mouseup", { button: 0, buttons: 2 }));
+    assert.ok(plot._pan);
+    remoteWindow.dispatchEvent(
+      new remoteWindow.MouseEvent("mouseup", { button: 2, clientX: 20, clientY: 20 }),
+    );
     assert.equal(plot._pan, null);
     await workspace.attachWindow(extra);
     assert.equal(plot.refs.container, gd);

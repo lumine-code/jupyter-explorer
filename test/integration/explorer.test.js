@@ -208,6 +208,31 @@ describe("data explorer", () => {
     assert.equal(document.activeElement, plotSurface);
   });
 
+  it("only clears the chart selection on Escape inside this plot", async (t) => {
+    t.mock.method(Explorer.ResponsivePlot.prototype, "tryDraw", () => {});
+    store.setPayload(tabularPayload());
+    store.setViewMode("scatter");
+    flush(component);
+    globalThis.attachToDOM(component.element);
+    const surface = component.element.querySelector(".explorer-plot");
+    const outside = document.createElement("input");
+    globalThis.attachToDOM(outside);
+    const restyle = t.mock.fn();
+    component.plot.Plotly = { restyle, purge() {} };
+    const escape = (target, options) =>
+      target.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, ...options }),
+      );
+    escape(outside);
+    escape(surface, { repeat: true });
+    escape(surface, { isComposing: true });
+    await globalThis.flushMicrotasks();
+    assert.equal(restyle.mock.callCount(), 0);
+    escape(surface);
+    await globalThis.flushMicrotasks();
+    assert.equal(restyle.mock.callCount(), 1);
+  });
+
   it("rethemes Plotly charts when the active theme changes", async (t) => {
     store.setPayload(tabularPayload());
     store.setViewMode("scatter");

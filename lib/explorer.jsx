@@ -391,6 +391,7 @@ class ResponsivePlot {
     this.destroyed = false;
     this.drawToken = 0;
     this.drawChain = Promise.resolve();
+    this.panFrame = new AnimationFrame();
     etch.initialize(this);
     this.document = this.element.ownerDocument;
     this.domWindow = this.document.defaultView;
@@ -445,10 +446,11 @@ class ResponsivePlot {
 
   plotAction(action) {
     if (this.destroyed) return Promise.resolve();
+    const token = this.drawToken;
     return Promise.resolve()
-      .then(() => (this.destroyed ? undefined : action()))
+      .then(() => (this.destroyed || token !== this.drawToken ? undefined : action()))
       .catch((error) => {
-        if (this.destroyed) return;
+        if (this.destroyed || token !== this.drawToken) return;
         this.error = error;
         return etch.update(this);
       });
@@ -546,9 +548,15 @@ class ResponsivePlot {
     if (!fl || !fl.xaxis || !fl.yaxis || !fl.xaxis.range || !fl.yaxis.range) {
       return;
     }
+    this.cancelPan();
+    if (!(fl.xaxis._length > 0) || !(fl.yaxis._length > 0)) return;
     this._pan = {
       startX: e.clientX,
       startY: e.clientY,
+      x: e.clientX,
+      y: e.clientY,
+      sentX: e.clientX,
+      sentY: e.clientY,
       xRange: fl.xaxis.range.map(toMs),
       yRange: fl.yaxis.range.map(toMs),
       xLen: fl.xaxis._length,
@@ -560,33 +568,74 @@ class ResponsivePlot {
     e.stopPropagation();
     this.domWindow.addEventListener("mousemove", this.handleMouseMove);
     this.domWindow.addEventListener("mouseup", this.handleMouseUp);
+    this.domWindow.addEventListener("blur", this.cancelPan);
+    this.domWindow.addEventListener("pointercancel", this.cancelPan);
   };
 
   handleMouseMove = (e) => {
-    const p = this._pan;
-    const gd = this.refs.container;
-    if (!p || !gd || !this.Plotly) {
-      return;
-    }
-    const dx = ((e.clientX - p.startX) / p.xLen) * (p.xRange[1] - p.xRange[0]);
-    const dy = ((e.clientY - p.startY) / p.yLen) * (p.yRange[1] - p.yRange[0]);
-    this.plotAction(() =>
-      this.Plotly.relayout(gd, {
-        "xaxis.range": [p.xRange[0] - dx, p.xRange[1] - dx],
-        "yaxis.range": [p.yRange[0] + dy, p.yRange[1] + dy],
-      }),
-    );
+    if (!this._pan) return;
+    if (!(e.buttons & 2)) return this.cancelPan();
+    this._pan.x = e.clientX;
+    this._pan.y = e.clientY;
+    if (!this.panOperation) this.panFrame.schedule(this.domWindow, this.flushPan);
   };
 
-  handleMouseUp = () => {
+  handleMouseUp = (e) => {
+    if (!this._pan || e.button !== 2) return;
+    this.stopTrackingPan();
+    this._pan.x = e.clientX;
+    this._pan.y = e.clientY;
+    this._pan.released = true;
+    this.flushPan();
+  };
+
+  // Plotly can take longer than a frame. Keep one relayout in flight and
+  // the latest absolute pointer position, including the release itself.
+  flushPan = () => {
+    const p = this._pan;
+    const gd = this.refs.container;
+    if (!p || this.panOperation || !gd || !this.Plotly) return;
+    if (p.x === p.sentX && p.y === p.sentY) {
+      if (p.released) this._pan = null;
+      return;
+    }
+    p.sentX = p.x;
+    p.sentY = p.y;
+    const dx = ((p.x - p.startX) / p.xLen) * (p.xRange[1] - p.xRange[0]);
+    const dy = ((p.y - p.startY) / p.yLen) * (p.yRange[1] - p.yRange[0]);
+    this.panOperation = this.plotAction(() => {
+      if (this._pan !== p) return;
+      return this.Plotly.relayout(gd, {
+        "xaxis.range": [p.xRange[0] - dx, p.xRange[1] - dx],
+        "yaxis.range": [p.yRange[0] + dy, p.yRange[1] + dy],
+      });
+    }).finally(() => {
+      this.panOperation = null;
+      const current = this._pan;
+      if (!current) return;
+      if (current.released) this.flushPan();
+      else if (current.x !== current.sentX || current.y !== current.sentY)
+        this.panFrame.schedule(this.domWindow, this.flushPan);
+    });
+  };
+
+  cancelPan = () => {
+    if (!this._pan) return;
+    this.stopTrackingPan();
     this._pan = null;
+  };
+
+  stopTrackingPan() {
+    this.panFrame.cancel();
     this.domWindow.removeEventListener("mousemove", this.handleMouseMove);
     this.domWindow.removeEventListener("mouseup", this.handleMouseUp);
-  };
+    this.domWindow.removeEventListener("blur", this.cancelPan);
+    this.domWindow.removeEventListener("pointercancel", this.cancelPan);
+  }
 
   // Escape clears any active box/lasso selection (un-dims all points).
   handleKeyDown = (e) => {
-    if (e.key !== "Escape") {
+    if (e.key !== "Escape" || e.defaultPrevented || e.repeat || e.isComposing) {
       return;
     }
     const gd = this.refs.container;
@@ -617,8 +666,8 @@ class ResponsivePlot {
     this.subscriptions.add(
       lumine.views.addWindowParticipant(this.element, {
         prepareWindowChange: async () => {
-          this.handleMouseUp();
-          await this.drawChain;
+          this.cancelPan();
+          await Promise.all([this.drawChain, this.panOperation]);
         },
         didAttachToWindow: ({ document }) => this.bindPresentationDocument(document),
       }),
@@ -629,20 +678,18 @@ class ResponsivePlot {
   bindPresentationDocument(document) {
     if (this.presentationDocument === document) return;
     if (this.presentationDocument) {
-      this.handleMouseUp();
-      this.document.removeEventListener("keydown", this.handleKeyDown);
+      this.cancelPan();
       this.resizeObserver?.disconnect();
     }
     this.presentationDocument = document;
     this.document = document;
     this.domWindow = document.defaultView;
-    document.addEventListener("keydown", this.handleKeyDown);
     this.resizeObserver = new this.domWindow.ResizeObserver(() => {
       const gd = this.refs.container;
       if (!gd) return;
-      if (!this._drawn) this.tryDraw();
-      else if (gd.clientWidth > 0 && gd.clientHeight > 0)
-        this.plotAction(() => this.Plotly.Plots.resize(gd));
+      if (!gd.clientWidth || !gd.clientHeight) this.cancelPan();
+      else if (!this._drawn) this.tryDraw();
+      else this.plotAction(() => this.Plotly.Plots.resize(gd));
     });
     this.resizeObserver.observe(this.refs.container);
   }
@@ -651,6 +698,7 @@ class ResponsivePlot {
     const previous = this.props;
     this.props = props;
     if (previous.figure !== props.figure) {
+      this.cancelPan();
       this.drawToken++;
       this.error = null;
       return etch.update(this).then(() => this.tryDraw());
@@ -669,9 +717,8 @@ class ResponsivePlot {
   teardown() {
     this.subscriptions?.dispose();
     this.subscriptions = null;
-    this.document.removeEventListener("keydown", this.handleKeyDown);
-    this.domWindow.removeEventListener("mousemove", this.handleMouseMove);
-    this.domWindow.removeEventListener("mouseup", this.handleMouseUp);
+    this.cancelPan();
+    this.panFrame.dispose();
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
     }
@@ -864,7 +911,7 @@ function figureForStore(store, view, axes) {
   return figure;
 }
 
-function renderChartPlot({ store, view, plotRef, onPointClick }) {
+function renderChartPlot({ store, view, plotRef, onPointClick, onKeyDown }) {
   const payload = store.payload;
   if (!payload || !Array.isArray(payload.columns) || payload.columns.length === 0) {
     return renderMessage("No columns available to plot");
@@ -895,7 +942,7 @@ function renderChartPlot({ store, view, plotRef, onPointClick }) {
   const plotKey = `${view}-${threeD ? "3d" : "2d"}`;
 
   return (
-    <div className="explorer-plot" tabIndex={0}>
+    <div className="explorer-plot" tabIndex={0} onKeyDown={onKeyDown}>
       <div className="explorer-plot-area">
         {figure ? (
           <ResponsivePlot
@@ -1596,6 +1643,7 @@ class Explorer {
                 view,
                 plotRef: "plot",
                 onPointClick: this.handlePointClick,
+                onKeyDown: (event) => this.refs.plot?.handleKeyDown(event),
               })
             : null}
           {hasData && isChart && store.payload?.paged ? (
