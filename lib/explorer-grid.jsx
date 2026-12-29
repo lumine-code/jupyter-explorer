@@ -41,7 +41,7 @@ function callbacks(props, grid = null) {
       error.name !== "AbortError" &&
       lumine.notifications.addError("Data Explorer grid failed", {
         detail: error.message,
-        dismissable: true,
+        persistent: true,
       }),
   };
 }
